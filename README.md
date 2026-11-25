@@ -1,0 +1,76 @@
+# Pishi 🐾
+
+A tiny desktop cat that sits on your screen and types along with you, for macOS and Windows.
+
+<p align="center"><img src="docs/preview.png" width="360"> <img src="docs/preview-tuxedo.png" width="360"></p>
+
+## Features
+
+- Presses the **same physical key** you press (works with any keyboard language), with the correct paw for touch typing
+- Right paw holds the mouse: clicks press the mouse buttons and the wheel spins when you scroll
+- Eyes follow your pointer, and the pupils get bigger when the pointer is close
+- Blinks, daydreams after 25 s, falls asleep after 90 s (Zzz and breathing), and wakes up on input
+- Press and hold its head to pat it 😊
+- 12 coats: Ginger, Midnight, Snow, Smoke, Siamese, Tuxedo, Cream, Russian Blue, Cocoa, Calico, Sakura, Mint
+- Mini size, opacity, always-on-top toggle, green screen for streaming
+- **Lock / click-through**: `Ctrl+Alt+L` (`Ctrl+Option+L` on Mac)
+- **Privacy mode**: `Ctrl+Alt+P` shows only which paw is used, never which key
+- Drag it anywhere, and right-click it (or use the tray / menu-bar icon) for settings
+- Keystrokes are never stored, logged or sent anywhere, and the app makes no network requests at all
+
+## Install
+
+Download from **Releases**.
+
+### macOS (no Apple developer account needed)
+1. Open `Pishi_x.y.z_universal.dmg` and drag **Pishi** to **Applications**.
+2. The app is ad-hoc signed, not notarized, so remove the download quarantine once:
+   ```bash
+   xattr -cr /Applications/Pishi.app
+   ```
+   (Or open it once, then go to **System Settings → Privacy & Security → Open Anyway**.)
+3. Start Pishi. macOS will ask for **Input Monitoring** permission. Enable Pishi in
+   **System Settings → Privacy & Security → Input Monitoring**. The cat starts reacting within a few seconds, with no restart needed.
+4. After installing a **new version**, remove Pishi from Input Monitoring with the `–` button and add it again, because ad-hoc signatures change on every build.
+
+### Windows
+Run `Pishi_x.y.z_x64-setup.exe`. If SmartScreen appears, click **More info → Run anyway**.
+
+## Build it yourself
+
+```bash
+npm ci
+npm run tauri dev     # run in development
+npm run tauri build   # produce installers in src-tauri/target/release/bundle
+```
+On a Mac, a universal build is `npm run tauri build -- --target universal-apple-darwin`
+(after `rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
+
+To publish a new release, push a tag. GitHub Actions builds macOS + Windows and attaches the installers:
+```bash
+git tag v0.1.1 && git push origin v0.1.1
+```
+
+## How it's built (and why it's light)
+
+| Part | Choice |
+|---|---|
+| Shell | **Tauri 2** (Rust). It uses the system WebView instead of bundling Chromium, so the app is about 5 MB instead of about 150 MB |
+| Input | Native hooks written directly against the OS APIs, with no extra crates: macOS `CGEventTap` (listen-only), Windows `WH_KEYBOARD_LL` / `WH_MOUSE_LL`, using physical scan codes |
+| Threads | The hook thread only maps codes and sends them on a channel. A dispatcher thread de-duplicates them and emits tiny events like `[keyId, hand, down]` |
+| Eyes | The cursor is polled at 30 Hz only while it moves, and at about 8 Hz when it's still. Events are emitted only when the pupil position actually changes |
+| UI | Vanilla TypeScript + one inline SVG, with no framework (about 21 KB JS). Paw tweens use `requestAnimationFrame` only while a paw is moving. Idle uses 0 % CPU |
+| Settings | Native menus (tray + right-click) instead of a second WebView window, which saves about 30 MB of RAM |
+
+Project layout:
+```
+src/                 UI (SVG cat, animation, coats)
+src-tauri/src/
+  main.rs            window, tray/menu, settings, event dispatcher
+  keymap.rs          cat keyboard layout + macOS/Windows physical key maps (unit-tested)
+  settings.rs        persisted settings + eye math (unit-tested)
+  input/macos.rs     CGEventTap backend
+  input/windows.rs   low-level hooks backend
+```
+
+The cat character is an original design.
