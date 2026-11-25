@@ -11,10 +11,12 @@ type Settings = {
 type Mode = "awake" | "daydream" | "sleep";
 
 const NS = "http://www.w3.org/2000/svg";
-// keyboard geometry (artboard units)
-const U = 12, X0 = 34, Y0 = 158, RH = 9.6;
-const SHOULDER = [[122, 140], [178, 140]] as const;
-const REST = [[97, 181], [261, 176]] as const; // left on the home row, right on the mouse
+// keyboard geometry (artboard units). The keyboard faces the cat, so from our side it is
+// rotated 180°: the cat's LEFT paw is on OUR right, and its right paw holds the mouse on our left.
+const U = 12, KX0 = 72, Y0 = 158, RH = 9.6;
+const SHOULDER = [[178, 140], [122, 140]] as const; // [cat's left, cat's right]
+const MOUSE = [36, 177] as const; // where the right paw rests on the mouse
+const REST = [[189, 182], MOUSE] as const; // left paw on its home row (F), right on the mouse
 const DAYDREAM_MS = 25_000, SLEEP_MS = 90_000, RETURN_MS = 150;
 const MOVE_MS = 55, BACK_MS = 120;
 
@@ -56,7 +58,7 @@ function draw(h: number) {
   pawEls[h].setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
   const [ax, ay] = SHOULDER[h];
   // elbow bulges outward a little for a soft, chubby arm
-  const mx = (ax + x) / 2 + (h ? 6 : -6), my = Math.max(ay, y) + 2;
+  const mx = (ax + x) / 2 + (h ? -6 : 6), my = Math.max(ay, y) + 2;
   const d = `M${ax} ${ay} Q${mx.toFixed(1)} ${my.toFixed(1)} ${x.toFixed(1)} ${(y - 4).toFixed(1)}`;
   armEls[h].setAttribute("d", d);
   armOut[h].setAttribute("d", d);
@@ -91,14 +93,20 @@ function moveTo(h: number, x: number, y: number, pressed: boolean, dur: number) 
 }
 
 function restPaw(h: number) {
-  if (mode === "sleep") return moveTo(h, h ? 180 : 120, 170, false, 400);
-  if (mode === "daydream") return moveTo(h, h ? 174 : 126, 171, false, 400);
-  moveTo(h, REST[h][0], REST[h][1], h === 1 && mouseHeld > 0, BACK_MS);
+  if (mode === "sleep") return moveTo(h, h ? 122 : 178, 170, false, 400);
+  if (mode === "daydream") return moveTo(h, h ? 128 : 172, 171, false, 400);
+  if (h === 1) return moveTo(1, MOUSE[0] + mouseOff[0], MOUSE[1] + mouseOff[1], mouseHeld > 0, BACK_MS);
+  moveTo(h, REST[h][0], REST[h][1], false, BACK_MS);
 }
 
 // ---------- keyboard ----------
+// top-left of a key as we see it (rows and columns mirrored)
+function keyPos(k: KeyDef): [number, number] {
+  return [KX0 + (15 - k.x - k.w) * U, Y0 + (4 - k.row) * RH];
+}
 function keyCenter(k: KeyDef): [number, number] {
-  return [X0 + (k.x + k.w / 2) * U, Y0 + k.row * RH + RH / 2];
+  const [x, y] = keyPos(k);
+  return [x + (k.w * U) / 2, y + RH / 2];
 }
 
 function buildKeyboard() {
@@ -110,16 +118,20 @@ function buildKeyboard() {
   };
   keyEls = layout.map((k) => {
     const g = el("g", { class: "k" }) as SVGGElement;
-    const x = X0 + k.x * U + 0.55, y = Y0 + k.row * RH + 0.5;
+    const [px, py] = keyPos(k);
+    const x = px + 0.55, y = py + 0.5;
     const w = k.w * U - 1.1, hgt = RH - 1;
     g.appendChild(el("rect", { class: "kside", x, y, width: w, height: hgt, rx: 1.9 }));
-    g.appendChild(el("rect", { class: "ktop", x: x + 0.7, y: y + 0.2, width: w - 1.4, height: hgt - 2, rx: 1.5 }));
+    const top = el("g", { class: "kt" });
+    top.appendChild(el("rect", { class: "ktop", x: x + 0.7, y: y + 0.2, width: w - 1.4, height: hgt - 2, rx: 1.5 }));
     if (k.label) {
       const [cx, cy] = keyCenter(k);
-      const t = el("text", { class: "klabel", x: cx, y: cy + 0.6 });
+      // printed for the cat, so upside-down from our side
+      const t = el("text", { class: "klabel", x: cx, y: cy + 0.6, transform: `rotate(180 ${cx} ${cy - 1})` });
       t.textContent = k.label;
-      g.appendChild(t);
+      top.appendChild(t);
     }
+    g.appendChild(top);
     frag.appendChild(g);
     return g;
   });
@@ -172,7 +184,46 @@ function showBadge(text: string) {
 }
 
 // ---------- input from Rust ----------
-function onKey(id: number, hand: number, down: boolean) {
+// ---------- typed characters that float up and fade ----------
+const SYMBOL: Record<string, string> = {
+  space: "␣", enter: "⏎", backspace: "⌫", tab: "⇥", caps: "⇪", lshift: "⇧", rshift: "⇧",
+  lctrl: "⌃", lalt: "⌥", ralt: "⌥", lmeta: "⌘", rmeta: "⌘", left: "←", right: "→", updown: "↕",
+};
+if (!/Mac/i.test(navigator.platform)) Object.assign(SYMBOL, { lalt: "Alt", ralt: "Alt", lctrl: "Ctrl", lmeta: "⊞", rmeta: "⊞" });
+const popLayer = $<SVGGElement>("pops");
+function pop(k: KeyDef, ch: string) {
+  const text = ch.trim() ? ch : SYMBOL[k.name] ?? k.label.toLowerCase();
+  if (!text) return;
+  while (popLayer.childElementCount > 14) popLayer.firstElementChild!.remove();
+  const [x, y] = keyCenter(k);
+  const t = document.createElementNS(NS, "text");
+  t.setAttribute("class", "pop");
+  t.setAttribute("x", x.toFixed(1));
+  t.setAttribute("y", (y - 14).toFixed(1));
+  t.textContent = text;
+  t.addEventListener("animationend", () => t.remove(), { once: true });
+  popLayer.appendChild(t);
+}
+
+// ---------- the cat's mouse slides when you move yours ----------
+const mouseG = $<SVGGElement>("mouseg");
+const mouseOff: [number, number] = [0, 0];
+let mouseBackTimer = 0;
+function setMouseOff(x: number, y: number, pawMs: number) {
+  mouseOff[0] = x;
+  mouseOff[1] = y;
+  mouseG.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  if (!held[1].size && mode === "awake") moveTo(1, MOUSE[0] + x, MOUSE[1] + y, mouseHeld > 0, pawMs);
+}
+function onMouseMove(dx: number, dy: number) {
+  activity();
+  const clamp = (v: number, m: number) => Math.max(-m, Math.min(m, v));
+  setMouseOff(clamp(mouseOff[0] * 0.5 + dx * 0.12, 7), clamp(mouseOff[1] * 0.5 + dy * 0.12, 5), 90);
+  clearTimeout(mouseBackTimer);
+  mouseBackTimer = window.setTimeout(() => setMouseOff(0, 0, 220), 160);
+}
+
+function onKey(id: number, hand: number, down: boolean, ch = "") {
   activity();
   const k = id === 255 ? undefined : layout[id];
   const kEl = k ? keyEls[id] : undefined;
@@ -189,8 +240,9 @@ function onKey(id: number, hand: number, down: boolean) {
     if (k) {
       const [x, y] = keyCenter(k);
       moveTo(hand, x, y + 3.5, true, MOVE_MS); // sit slightly low so the lit key peeks out
+      pop(k, ch);
     } else {
-      moveTo(hand, hand ? 182 : 97, 181, true, MOVE_MS);
+      moveTo(hand, hand ? 112 : 189, 181, true, MOVE_MS);
       showBadge(hand ? "right paw" : "left paw");
     }
   } else {
@@ -212,14 +264,14 @@ function onButton(b: number, down: boolean) {
   if (b < 2) mbtn[b].classList.toggle("on", down);
   if (!held[1].size) {
     clearTimeout(returnTimer[1]);
-    const [x, y] = REST[1];
-    moveTo(1, x + (b === 1 ? 5 : b === 0 ? -5 : 0), y, mouseHeld > 0, 45);
+    // left button is on the cat's left = our right
+    moveTo(1, MOUSE[0] + mouseOff[0] + (b === 0 ? 4 : b === 1 ? -4 : 0), MOUSE[1] + mouseOff[1] + 2, mouseHeld > 0, 45);
   }
 }
 
 function onWheel(dir: number) {
   activity();
-  if (!held[1].size) moveTo(1, REST[1][0], REST[1][1] - 2, false, 60);
+  if (!held[1].size) moveTo(1, MOUSE[0] + mouseOff[0], MOUSE[1] + mouseOff[1] + 3, false, 60);
   wheel.classList.remove("spin-up", "spin-down");
   void wheel.getBoundingClientRect(); // restart the animation
   wheel.classList.add(dir > 0 ? "spin-up" : "spin-down");
@@ -282,7 +334,8 @@ async function boot() {
   activity();
   blinkLoop();
   await Promise.all([
-    listen<[number, number, number]>("k", (e) => onKey(e.payload[0], e.payload[1], e.payload[2] === 1)),
+    listen<[number, number, number, string]>("k", (e) => onKey(e.payload[0], e.payload[1], e.payload[2] === 1, e.payload[3])),
+    listen<[number, number]>("m", (e) => onMouseMove(e.payload[0], e.payload[1])),
     listen<[number, number]>("b", (e) => onButton(e.payload[0], e.payload[1] === 1)),
     listen<number>("w", (e) => onWheel(e.payload)),
     listen<[number, number, number]>("e", (e) => settings.eyes && onEye(...e.payload)),

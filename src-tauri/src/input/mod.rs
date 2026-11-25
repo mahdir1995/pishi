@@ -5,8 +5,9 @@
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum InputEvent {
-    /// layout key name (physical position), pressed or released
-    Key { name: &'static str, down: bool },
+    /// layout key name (physical position), pressed or released, and the character it
+    /// produces in the active keyboard language (key-down only; never stored)
+    Key { name: &'static str, down: bool, ch: Option<char> },
     /// 0 = left, 1 = right, 2 = middle
     Button { button: u8, down: bool },
     /// vertical wheel direction: -1 / 1
