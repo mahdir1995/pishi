@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pishi</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <svg id="root" viewBox="0 0 300 220" xmlns="http://www.w3.org/2000/svg" class="awake">
+      <defs>
+        <radialGradient id="shade" cx="0.42" cy="0.3" r="0.75">
+          <stop offset="0" stop-color="#fff" stop-opacity="0.28" />
+          <stop offset="0.55" stop-color="#fff" stop-opacity="0" />
+          <stop offset="1" stop-color="#000" stop-opacity="0.12" />
+        </radialGradient>
+        <linearGradient id="kbshade" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#fff" stop-opacity="0.10" />
+          <stop offset="1" stop-color="#000" stop-opacity="0.18" />
+        </linearGradient>
+        <radialGradient id="mshade" cx="0.35" cy="0.3" r="0.8">
+          <stop offset="0" stop-color="#fff" stop-opacity="0.55" />
+          <stop offset="0.6" stop-color="#fff" stop-opacity="0" />
+          <stop offset="1" stop-color="#000" stop-opacity="0.16" />
+        </radialGradient>
+        <clipPath id="abovekb"><rect x="0" y="0" width="300" height="154.5" /></clipPath>
+      </defs>
+
+      <g id="cat" class="lift">
+        <g id="tailw"><path id="tail" class="tail ol" d="M194 162 C242 166 260 122 247 88 C242 74 227 77 231 90 C241 117 230 144 194 148 Z" /></g>
+        <g id="body">
+          <ellipse class="fur ol" cx="150" cy="150" rx="58" ry="45" />
+          <ellipse fill="url(#shade)" cx="150" cy="150" rx="58" ry="45" />
+          <ellipse class="belly" cx="150" cy="158" rx="32" ry="30" />
+        </g>
+        <g id="zzz">
+          <text x="214" y="44">z</text>
+          <text x="226" y="30">z</text>
+          <text x="240" y="16">Z</text>
+        </g>
+      </g>
+
+      <!-- keyboard -->
+      <rect class="kbside" x="28" y="158" width="192" height="58" rx="9" />
+      <rect class="kb" x="28" y="153" width="192" height="58" rx="9" />
+      <rect fill="url(#kbshade)" x="28" y="153" width="192" height="58" rx="9" />
+      <g id="keys"></g>
+
+      <!-- mouse -->
+      <g id="mouse">
+        <ellipse class="mside" cx="261" cy="191" rx="16.5" ry="22" />
+        <ellipse class="mouse" cx="261" cy="188" rx="16.5" ry="22" />
+        <path id="mbl" class="mbtn" d="M261 166 A16.5 22 0 0 0 244.6 184 L261 184 Z" />
+        <path id="mbr" class="mbtn" d="M261 166 A16.5 22 0 0 1 277.4 184 L261 184 Z" />
+        <ellipse fill="url(#mshade)" cx="261" cy="188" rx="16.5" ry="22" />
+        <path class="mline" d="M261 166 L261 184 M245 184 L277 184" />
+        <rect class="wheel" x="258.5" y="169" width="5" height="11" rx="2.5" />
+        <g id="wheel"><path class="wline" d="M259 171.5 H263 M259 174.5 H263 M259 177.5 H263" /></g>
+      </g>
+
+      <!-- arms + paws (drawn over the keyboard) -->
+      <path id="armLo" class="armo" d="" />
+      <path id="armRo" class="armo" d="" />
+      <use href="#body" clip-path="url(#abovekb)" />
+      <path id="armL" class="arm" d="" />
+      <path id="armR" class="arm" d="" />
+      <g id="pawL"><path class="paw ol" d="M-12.5 3 C-13.5 -7 -8 -11 -5 -9.5 C-3.5 -13 3.5 -13 5 -9.5 C8 -11 13.5 -7 12.5 3 C11.5 9.5 -11.5 9.5 -12.5 3 Z" /><path class="toe" d="M-5 -9.5 Q-5.5 -5 -4.2 -3 M5 -9.5 Q5.5 -5 4.2 -3" /></g>
+      <g id="pawR"><path class="paw ol" d="M-12.5 3 C-13.5 -7 -8 -11 -5 -9.5 C-3.5 -13 3.5 -13 5 -9.5 C8 -11 13.5 -7 12.5 3 C11.5 9.5 -11.5 9.5 -12.5 3 Z" /><path class="toe" d="M-5 -9.5 Q-5.5 -5 -4.2 -3 M5 -9.5 Q5.5 -5 4.2 -3" /></g>
+
+      <g class="lift">
+        <g id="head">
+          <path class="ear ol" d="M90 66 C84 36 89 14 101 8 C110 4 127 18 140 32 Z" />
+          <path class="ear ol" d="M210 66 C216 36 211 14 199 8 C190 4 173 18 160 32 Z" />
+          <path class="inner" d="M97 54 C95 36 98 23 104 18 C111 17 122 27 128 33 Z" />
+          <path class="inner" d="M203 54 C205 36 202 23 196 18 C189 17 178 27 172 33 Z" />
+          <ellipse class="fur ol" cx="150" cy="80" rx="67" ry="53" />
+          <path class="stripes" d="M150 29 L150 43 M139 30.5 Q141 37 139.5 41 M161 30.5 Q159 37 160.5 41 M84 82 L95 83 M86 90 L96 89 M216 82 L205 83 M214 90 L204 89" />
+          <ellipse fill="url(#shade)" cx="150" cy="80" rx="67" ry="53" />
+          <ellipse class="mask" cx="150" cy="99" rx="24" ry="15" />
+          <ellipse class="blush" cx="104" cy="98" rx="9.5" ry="5.5" />
+          <ellipse class="blush" cx="196" cy="98" rx="9.5" ry="5.5" />
+          <g id="eyes">
+            <ellipse class="eyew" cx="124" cy="80" rx="14" ry="15.5" />
+            <ellipse class="eyew" cx="176" cy="80" rx="14" ry="15.5" />
+            <g id="pupils">
+              <circle class="pupil" cx="124" cy="81" r="9.5" />
+              <circle class="pupil" cx="176" cy="81" r="9.5" />
+              <circle class="shine" cx="119.5" cy="75.5" r="3.4" />
+              <circle class="shine" cx="171.5" cy="75.5" r="3.4" />
+              <circle class="shine" cx="128" cy="86" r="1.6" />
+              <circle class="shine" cx="180" cy="86" r="1.6" />
+            </g>
+          </g>
+          <g id="closed" class="lines">
+            <path d="M111 82 Q124 91 137 82" />
+            <path d="M163 82 Q176 91 189 82" />
+          </g>
+          <g id="happy" class="lines">
+            <path d="M111 85 Q124 72 137 85" />
+            <path d="M163 85 Q176 72 189 85" />
+          </g>
+          <path class="nose" d="M145.5 93 Q150 90.5 154.5 93 Q153 97 150 98 Q147 97 145.5 93 Z" />
+          <path class="lines thin" d="M150 98 L150 100.5 M142 100 Q146 105 150 100.5 Q154 105 158 100" />
+          <g class="whisk">
+            <path d="M115 97 L84 92 M115 102 L86 105" />
+            <path d="M185 97 L216 92 M185 102 L214 105" />
+          </g>
+        </g>
+      </g>
+
+      <text id="badge" x="150" y="12"></text>
+      <ellipse id="headhit" cx="150" cy="70" rx="68" ry="62" fill="transparent" />
+    </svg>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
