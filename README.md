@@ -46,10 +46,9 @@ npm run tauri build   # produce installers in src-tauri/target/release/bundle
 On a Mac, a universal build is `npm run tauri build -- --target universal-apple-darwin`
 (after `rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
 
-To publish a new release, push a tag. GitHub Actions builds macOS + Windows and attaches the installers:
-```bash
-git tag v0.1.1 && git push origin v0.1.1
-```
+Every push to `main` runs GitHub Actions: tests, then macOS (universal) + Windows builds, published to
+**Releases** as `v<version>` (version from `src-tauri/tauri.conf.json`). Bump the version for a new release;
+pushing again with the same version replaces that release's installers.
 
 ## How it's built (and why it's light)
 
