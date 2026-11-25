@@ -32,6 +32,7 @@ extern "C" {
     fn CGEventTapEnable(tap: Ref, enable: bool);
     fn CGEventGetIntegerValueField(event: Ref, field: u32) -> i64;
     fn CGEventGetFlags(event: Ref) -> u64;
+    fn CGEventKeyboardGetUnicodeString(event: Ref, max_len: usize, actual_len: *mut usize, buf: *mut u16);
     fn CGEventCreate(source: Ref) -> Ref;
     fn CGEventGetLocation(event: Ref) -> CGPoint;
     fn CGPreflightListenEventAccess() -> bool;
@@ -86,6 +87,19 @@ fn modifier_mask(keycode: u16) -> u64 {
     }
 }
 
+/// Character the key produces in the active input source (e.g. Persian letters).
+/// Skipped while Command/Control are held (shortcuts are not "typing").
+unsafe fn typed_char(ev: Ref) -> Option<char> {
+    if CGEventGetFlags(ev) & (0x0004_0000 | 0x0010_0000) != 0 {
+        return None;
+    }
+    let mut buf = [0u16; 4];
+    let mut len = 0usize;
+    CGEventKeyboardGetUnicodeString(ev, buf.len(), &mut len, buf.as_mut_ptr());
+    let c = char::decode_utf16(buf[..len.min(4)].iter().copied()).next()?.ok()?;
+    (!c.is_control()).then_some(c)
+}
+
 extern "C" fn callback(_proxy: Ref, ty: u32, ev: Ref, info: *mut c_void) -> Ref {
     // SAFETY: `info` is the leaked Box<Ctx> passed to CGEventTapCreate, valid for the
     // whole process lifetime; `ev` is a valid CGEventRef for the duration of the call.
@@ -107,7 +121,9 @@ extern "C" fn callback(_proxy: Ref, ty: u32, ev: Ref, info: *mut c_void) -> Ref 
                 }
                 let code = CGEventGetIntegerValueField(ev, FIELD_KEYCODE) as u16;
                 if let Some(name) = mac_name(code) {
-                    send(InputEvent::Key { name, down: ty == KEY_DOWN });
+                    let down = ty == KEY_DOWN;
+                    let ch = if down { typed_char(ev) } else { None };
+                    send(InputEvent::Key { name, down, ch });
                 }
             }
             FLAGS_CHANGED => {
@@ -115,7 +131,7 @@ extern "C" fn callback(_proxy: Ref, ty: u32, ev: Ref, info: *mut c_void) -> Ref 
                 let mask = modifier_mask(code);
                 if let (Some(name), true) = (mac_name(code), mask != 0) {
                     let down = CGEventGetFlags(ev) & mask != 0;
-                    send(InputEvent::Key { name, down });
+                    send(InputEvent::Key { name, down, ch: None });
                 }
             }
             LEFT_DOWN | LEFT_UP => send(InputEvent::Button { button: 0, down: ty == LEFT_DOWN }),

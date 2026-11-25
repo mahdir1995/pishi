@@ -40,22 +40,22 @@
         </g>
       </g>
 
-      <!-- keyboard -->
-      <rect class="kbside" x="28" y="158" width="192" height="58" rx="9" />
-      <rect class="kb" x="28" y="153" width="192" height="58" rx="9" />
-      <rect fill="url(#kbshade)" x="28" y="153" width="192" height="58" rx="9" />
+      <!-- keyboard (faces the cat: space bar nearest the cat, labels upside-down to us) -->
+      <rect class="kbside" x="66" y="158" width="192" height="58" rx="9" />
+      <rect class="kb" x="66" y="153" width="192" height="58" rx="9" />
+      <rect fill="url(#kbshade)" x="66" y="153" width="192" height="58" rx="9" />
       <g id="keys"></g>
 
-      <!-- mouse -->
-      <g id="mouse">
-        <ellipse class="mside" cx="261" cy="191" rx="16.5" ry="22" />
-        <ellipse class="mouse" cx="261" cy="188" rx="16.5" ry="22" />
-        <path id="mbl" class="mbtn" d="M261 166 A16.5 22 0 0 0 244.6 184 L261 184 Z" />
-        <path id="mbr" class="mbtn" d="M261 166 A16.5 22 0 0 1 277.4 184 L261 184 Z" />
-        <ellipse fill="url(#mshade)" cx="261" cy="188" rx="16.5" ry="22" />
-        <path class="mline" d="M261 166 L261 184 M245 184 L277 184" />
-        <rect class="wheel" x="258.5" y="169" width="5" height="11" rx="2.5" />
-        <g id="wheel"><path class="wline" d="M259 171.5 H263 M259 174.5 H263 M259 177.5 H263" /></g>
+      <!-- mouse (in the cat's right paw = our left; buttons point towards us) -->
+      <g id="mouseg">
+        <ellipse class="mside" cx="36" cy="190" rx="16.5" ry="22" />
+        <ellipse class="mouse" cx="36" cy="187" rx="16.5" ry="22" />
+        <path id="mbr" class="mbtn" d="M36 209 A16.5 22 0 0 1 19.6 189 L36 189 Z" />
+        <path id="mbl" class="mbtn" d="M36 209 A16.5 22 0 0 0 52.4 189 L36 189 Z" />
+        <ellipse fill="url(#mshade)" cx="36" cy="187" rx="16.5" ry="22" />
+        <path class="mline" d="M36 189 L36 209 M19.8 189 L52.2 189" />
+        <rect class="wheel" x="33.5" y="191" width="5" height="11" rx="2.5" />
+        <g id="wheel"><path class="wline" d="M34 193.5 H38 M34 196.5 H38 M34 199.5 H38" /></g>
       </g>
 
       <!-- arms + paws (drawn over the keyboard) -->
@@ -64,8 +64,9 @@
       <use href="#body" clip-path="url(#abovekb)" />
       <path id="armL" class="arm" d="" />
       <path id="armR" class="arm" d="" />
-      <g id="pawL"><path class="paw ol" d="M-12.5 3 C-13.5 -7 -8 -11 -5 -9.5 C-3.5 -13 3.5 -13 5 -9.5 C8 -11 13.5 -7 12.5 3 C11.5 9.5 -11.5 9.5 -12.5 3 Z" /><path class="toe" d="M-5 -9.5 Q-5.5 -5 -4.2 -3 M5 -9.5 Q5.5 -5 4.2 -3" /></g>
-      <g id="pawR"><path class="paw ol" d="M-12.5 3 C-13.5 -7 -8 -11 -5 -9.5 C-3.5 -13 3.5 -13 5 -9.5 C8 -11 13.5 -7 12.5 3 C11.5 9.5 -11.5 9.5 -12.5 3 Z" /><path class="toe" d="M-5 -9.5 Q-5.5 -5 -4.2 -3 M5 -9.5 Q5.5 -5 4.2 -3" /></g>
+      <g id="pawL"><path class="paw ol" d="M-12 -2 C-12.5 -9 -6 -11.5 0 -11.5 C6 -11.5 12.5 -9 12 -2 C12 3 11.6 6.8 10.2 8.4 C9.2 10.9 6.2 11.2 5.5 9.4 C5 11.6 0.7 11.7 0 9.8 C-0.7 11.7 -5 11.6 -5.5 9.4 C-6.2 11.2 -9.2 10.9 -10.2 8.4 C-11.6 6.8 -12 3 -12 -2 Z" /><ellipse class="pawhl" cx="-3" cy="-5" rx="6" ry="3" /><path class="toe" d="M-5.5 9.3 Q-5.6 7.2 -5 5.6 M0 9.7 L0 5.9 M5.5 9.3 Q5.6 7.2 5 5.6" /></g>
+      <g id="pawR"><path class="paw ol" d="M-12 -2 C-12.5 -9 -6 -11.5 0 -11.5 C6 -11.5 12.5 -9 12 -2 C12 3 11.6 6.8 10.2 8.4 C9.2 10.9 6.2 11.2 5.5 9.4 C5 11.6 0.7 11.7 0 9.8 C-0.7 11.7 -5 11.6 -5.5 9.4 C-6.2 11.2 -9.2 10.9 -10.2 8.4 C-11.6 6.8 -12 3 -12 -2 Z" /><ellipse class="pawhl" cx="-3" cy="-5" rx="6" ry="3" /><path class="toe" d="M-5.5 9.3 Q-5.6 7.2 -5 5.6 M0 9.7 L0 5.9 M5.5 9.3 Q5.6 7.2 5 5.6" /></g>
+      <g id="pops"></g>
 
       <g class="lift">
         <g id="head">

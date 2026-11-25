@@ -6,8 +6,10 @@ A tiny desktop cat that sits on your screen and types along with you, for macOS 
 
 ## Features
 
-- Presses the **same physical key** you press (works with any keyboard language), with the correct paw for touch typing
-- Right paw holds the mouse: clicks press the mouse buttons and the wheel spins when you scroll
+- Presses the **same physical key** you press (works with any keyboard language), with the correct paw for touch typing.
+  The keyboard faces the cat, like a real cat sitting at its desk
+- Every typed character, including Persian letters, pops up from the key and fades away
+- Right paw holds the mouse: it slides when you move yours, the clicked button lights up, and the wheel spins when you scroll
 - Eyes follow your pointer, and the pupils get bigger when the pointer is close
 - Blinks, daydreams after 25 s, falls asleep after 90 s (Zzz and breathing), and wakes up on input
 - Press and hold its head to pat it 😊

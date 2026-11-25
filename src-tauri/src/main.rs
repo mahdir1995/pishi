@@ -225,7 +225,7 @@ fn dispatcher(app: AppHandle, rx: mpsc::Receiver<InputEvent>) {
 
     loop {
         match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
-            Ok(InputEvent::Key { name, down }) => {
+            Ok(InputEvent::Key { name, down, ch }) => {
                 if let Some(id) = keymap::id_of(name) {
                     let i = id as usize;
                     if pressed[i] != down {
@@ -237,8 +237,14 @@ fn dispatcher(app: AppHandle, rx: mpsc::Receiver<InputEvent>) {
                                 update(&app, |s| s.privacy = !s.privacy);
                             }
                         }
-                        let shown = if st.privacy.load(Relaxed) { u8::MAX } else { id };
-                        let _ = app.emit("k", (shown, keymap::hand_of(id), down as u8));
+                        let private = st.privacy.load(Relaxed);
+                        let shown = if private { u8::MAX } else { id };
+                        let mut buf = [0u8; 4];
+                        let text: &str = match ch {
+                            Some(c) if !private => c.encode_utf8(&mut buf),
+                            _ => "",
+                        };
+                        let _ = app.emit("k", (shown, keymap::hand_of(id), down as u8, text));
                     }
                 }
             }
@@ -256,13 +262,20 @@ fn dispatcher(app: AppHandle, rx: mpsc::Receiver<InputEvent>) {
         if now < next {
             continue;
         }
-        if st.eyes.load(Relaxed) {
-            let scale = st.geo.scale_milli.load(Relaxed) as f64 / 1000.0;
-            if let Some(c) = input::cursor_physical(scale) {
-                if (c.0 - last_cursor.0).abs() > 0.5 || (c.1 - last_cursor.1).abs() > 0.5 || last_cursor.0.is_nan() {
-                    last_cursor = c;
-                    still_ticks = 0;
-                    tick = fast;
+        let scale = st.geo.scale_milli.load(Relaxed) as f64 / 1000.0;
+        if let Some(c) = input::cursor_physical(scale) {
+            let (dx, dy) = (c.0 - last_cursor.0, c.1 - last_cursor.1);
+            if last_cursor.0.is_nan() || dx.abs() > 0.5 || dy.abs() > 0.5 {
+                if !last_cursor.0.is_nan() {
+                    // logical px moved since the last tick -> the cat's mouse slides too
+                    let s = scale.max(0.5);
+                    let m = ((dx / s).round().clamp(-120.0, 120.0) as i16, (dy / s).round().clamp(-120.0, 120.0) as i16);
+                    let _ = app.emit("m", m);
+                }
+                last_cursor = c;
+                still_ticks = 0;
+                tick = fast;
+                if st.eyes.load(Relaxed) {
                     let g = &st.geo;
                     let eye = eye_vector(c, (g.x.load(Relaxed), g.y.load(Relaxed)), (g.w.load(Relaxed), g.h.load(Relaxed)));
                     if eye != last_eye {
@@ -270,15 +283,14 @@ fn dispatcher(app: AppHandle, rx: mpsc::Receiver<InputEvent>) {
                         let _ = app.emit("e", eye);
                     }
                 } else {
-                    still_ticks += 1;
-                    if still_ticks > 60 {
-                        tick = slow; // cursor idle: poll less often
-                    }
+                    last_eye = (i8::MAX, i8::MAX, u8::MAX);
+                }
+            } else {
+                still_ticks += 1;
+                if still_ticks > 60 {
+                    tick = slow; // cursor idle: poll less often
                 }
             }
-        } else {
-            tick = slow;
-            last_eye = (i8::MAX, i8::MAX, u8::MAX);
         }
         if now.duration_since(last_save) > Duration::from_secs(3) {
             last_save = now;
