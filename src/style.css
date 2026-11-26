@@ -39,9 +39,12 @@ body.green { background: #00ff00; }
 .kside { fill: var(--keyside); }
 .kt { transition: transform 45ms ease-out; }
 .ktop { fill: var(--key); transition: fill 60ms; }
+.k.mod .ktop { fill: var(--modkey, var(--key)); }
+.k.acc .ktop { fill: var(--acc, var(--key)); }
+.k.mod .kside, .k.acc .kside { fill: var(--keyside); }
 .klabel { fill: var(--klabel); font: 700 4.6px/1 -apple-system, "Segoe UI", sans-serif; text-anchor: middle; pointer-events: none; }
 .k.on .kt { transform: translateY(1.3px); }
-.k.on .ktop { fill: var(--lit); }
+.k.on .ktop, .k.mod.on .ktop, .k.acc.on .ktop { fill: var(--lit); }
 .k.on .klabel { fill: var(--kb); }
 .privacy .k.on .ktop { fill: var(--key); }
 .privacy .k.on .klabel { fill: var(--klabel); }
@@ -51,7 +54,6 @@ body.green { background: #00ff00; }
 .mside { fill: var(--mouseside); }
 .mbtn { fill: transparent; transition: fill 60ms; }
 .mbtn.on { fill: var(--lit); opacity: 0.95; }
-#mouseg { transform-box: view-box; transition: transform 90ms ease-out; }
 .mline { fill: none; stroke: var(--mouseside); stroke-width: 1; }
 .wheel { fill: var(--kb); }
 .wline { stroke: var(--key); stroke-width: 1; }
@@ -84,7 +86,6 @@ body.green { background: #00ff00; }
 #body { transform-origin: 150px 195px; }
 
 .blink #eyes { transform: scaleY(0.08); }
-.flick #tail { transform: rotate(8deg); }
 
 .pet #eyes { display: none; }
 .pet #happy { display: inline; }
@@ -93,6 +94,7 @@ body.green { background: #00ff00; }
 
 .daydream .lift { transform: translateY(-7px); }
 .daydream #tail { animation: sway 3.4s ease-in-out infinite alternate; }
+.daydream #body { animation: breathe 4.2s ease-in-out infinite; }
 @keyframes sway { from { transform: rotate(-5deg); } to { transform: rotate(6deg); } }
 
 .sleep #eyes { display: none; }
@@ -100,7 +102,7 @@ body.green { background: #00ff00; }
 .sleep #head { transform: translateY(6px) rotate(5deg); }
 .sleep #body { animation: breathe 3.6s ease-in-out infinite; }
 .sleep #zzz { display: inline; }
-@keyframes breathe { 50% { transform: scale(1.025, 1.04); } }
+@keyframes breathe { 50% { transform: scale(1.018, 1.03); } }
 #zzz text { fill: var(--fur); stroke: var(--outline); stroke-width: 0.6; font: 800 11px/1 -apple-system, "Segoe UI", sans-serif; opacity: 0; animation: zz 3s ease-in-out infinite; }
 #zzz text:nth-child(2) { animation-delay: 1s; font-size: 13px; }
 #zzz text:nth-child(3) { animation-delay: 2s; font-size: 15px; }

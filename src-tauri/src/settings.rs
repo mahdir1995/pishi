@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 pub const COATS: &[(&str, &str)] = &[
     ("ginger", "Ginger"),
     ("black", "Midnight"),
+    ("noir", "Noir"),
     ("white", "Snow"),
     ("gray", "Smoke"),
     ("siamese", "Siamese"),
@@ -91,25 +92,13 @@ impl Settings {
     }
 }
 
-/// Pupil offset for the eyes, from global cursor + window geometry (physical px).
-/// Returns (x, y) in -100..=100 and `near` (pupils dilate).
-pub fn eye_vector(cursor: (f64, f64), win_pos: (i32, i32), win_size: (u32, u32)) -> (i8, i8, u8) {
-    // eyes sit at (150, 80) of the 300x220 artboard
-    let cx = win_pos.0 as f64 + win_size.0 as f64 * 0.5;
-    let cy = win_pos.1 as f64 + win_size.1 as f64 * (80.0 / 220.0);
-    let dx = cursor.0 - cx;
-    let dy = cursor.1 - cy;
-    let dist = (dx * dx + dy * dy).sqrt();
-    if dist < 1.0 {
-        return (0, 0, 1);
-    }
-    // artboard px -> physical px (covers retina and the mini size)
-    let unit = (win_size.0 as f64 / 300.0).max(0.1);
-    let k = (dist / (160.0 * unit)).min(1.0) * 100.0;
-    let x = (dx / dist * k).round().clamp(-100.0, 100.0) as i8;
-    let y = (dy / dist * k).round().clamp(-100.0, 100.0) as i8;
-    let near = (dist < 110.0 * unit) as u8;
-    (x, y, near)
+/// Global cursor (physical px) -> logical px relative to the window's top-left corner,
+/// i.e. the same space as CSS pixels inside the webview.
+pub fn to_local(cursor: (f64, f64), win_pos: (i32, i32), scale: f64) -> (i32, i32) {
+    let s = if scale > 0.1 { scale } else { 1.0 };
+    let x = ((cursor.0 - win_pos.0 as f64) / s).round().clamp(-50_000.0, 50_000.0) as i32;
+    let y = ((cursor.1 - win_pos.1 as f64) / s).round().clamp(-50_000.0, 50_000.0) as i32;
+    (x, y)
 }
 
 #[cfg(test)]
@@ -138,21 +127,12 @@ mod tests {
     }
 
     #[test]
-    fn eyes_follow_cursor() {
-        let pos = (1000, 500);
-        let size = (300, 220);
-        let center = (1150.0, 580.0);
-        assert_eq!(eye_vector(center, pos, size), (0, 0, 1));
-        let (x, y, near) = eye_vector((3000.0, 580.0), pos, size);
-        assert_eq!((x, y, near), (100, 0, 0));
-        let (x, y, _) = eye_vector((1150.0, 0.0), pos, size);
-        assert_eq!((x, y), (0, -100));
-        let (x, _, near) = eye_vector((1190.0, 580.0), pos, size);
-        assert!(x > 0 && x < 100);
-        assert_eq!(near, 1);
-        // retina: same logical geometry at 2x gives same answer
-        let a = eye_vector((1190.0, 580.0), pos, size);
-        let b = eye_vector((2380.0, 1160.0), (2000, 1000), (600, 440));
-        assert_eq!(a, b);
+    fn cursor_to_window_local() {
+        assert_eq!(to_local((1150.0, 580.0), (1000, 500), 1.0), (150, 80));
+        // retina: physical px are halved into logical px
+        assert_eq!(to_local((2300.0, 1160.0), (2000, 1000), 2.0), (150, 80));
+        // cursor left of / above the window -> negative
+        assert_eq!(to_local((900.0, 400.0), (1000, 500), 1.0), (-100, -100));
+        assert_eq!(to_local((10.0, 10.0), (0, 0), 0.0), (10, 10));
     }
 }

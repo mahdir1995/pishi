@@ -1,7 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { COATS } from "./coats";
+import { COATS, type Coat } from "./coats";
+
+/*
+ * Pishi animation engine — hand-written SVG + CSS + plain TypeScript, no libraries.
+ *
+ * Layers (each runs on its own springs, none waits for another):
+ *   eyes   : two independent pupils aimed at the real system cursor, clipped to the eye whites
+ *   paws   : two arms with shoulder anticipation, a bending elbow and a rotating wrist;
+ *            each paw has a task: rest | key | mouse
+ *   head   : small gaze-follow drift + "curious" tilt when the cursor jumps
+ *   body   : lean towards the reaching paw, small dip on each keystroke
+ *   tail   : loose, swingy spring kicked by clicks / bursts / occasional idle swish
+ *   mouse  : the cat's mouse slides with the real cursor's velocity
+ * CSS keeps the simple independent effects: key press, blinking, typed-character pops,
+ * daydream/sleep breathing, Z's.
+ *
+ * One requestAnimationFrame loop runs only while some spring is still moving; idle = 0 frames.
+ */
 
 type KeyDef = { name: string; label: string; x: number; row: number; w: number; hand: number };
 type Settings = {
@@ -9,98 +26,264 @@ type Settings = {
   green: boolean; mini: boolean; on_top: boolean; opacity: number;
 };
 type Mode = "awake" | "daydream" | "sleep";
+/** What a paw is doing. TRACKING / CURIOUS are eye+head behaviours that coexist with these. */
+type PawTask = "rest" | "key" | "mouse";
 
 const NS = "http://www.w3.org/2000/svg";
-// keyboard geometry (artboard units). The keyboard faces the cat, so from our side it is
-// rotated 180°: the cat's LEFT paw is on OUR right, and its right paw holds the mouse on our left.
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+// ---------- artboard geometry (viewBox 0 0 300 220) ----------
+// The keyboard faces the cat: from our side it is rotated 180°, so the cat's LEFT paw
+// (hand 0) works on OUR right, and its right paw (hand 1) holds the mouse on our left.
 const U = 12, KX0 = 72, Y0 = 158, RH = 9.6;
-const SHOULDER = [[178, 140], [122, 140]] as const; // [cat's left, cat's right]
-const MOUSE = [36, 177] as const; // where the right paw rests on the mouse
-const REST = [[189, 182], MOUSE] as const; // left paw on its home row (F), right on the mouse
-const DAYDREAM_MS = 25_000, SLEEP_MS = 90_000, RETURN_MS = 150;
-const MOVE_MS = 55, BACK_MS = 120;
+const SHOULDER = [[176, 138], [124, 138]] as const;
+const REST = [[171, 161], [129, 161]] as const; // paws relaxed on the keyboard's near edge
+const MOUSE_PAW = [36, 177] as const; // right paw on the back of the mouse
+const EYE = [[124, 80], [176, 80]] as const; // our-left eye, our-right eye
+const EYE_RX = 14, EYE_RY = 15.5;
+const WRIST_UP = 7; // the forearm meets the paw this far above the paw's centre
+const ARM_LEN = 74; // relaxed arm length: shorter reach -> more elbow bend
+const DAYDREAM_MS = 25_000, SLEEP_MS = 90_000;
+const MOUSE_IDLE_MS = 3200; // stop holding the mouse after this long without using it
 
 const $ = <T extends Element>(id: string) => document.getElementById(id) as unknown as T;
 const root = $<SVGSVGElement>("root");
-const pawEls = [$<SVGGElement>("pawL"), $<SVGGElement>("pawR")];
-const armEls = [$<SVGPathElement>("armL"), $<SVGPathElement>("armR")];
-const armOut = [$<SVGPathElement>("armLo"), $<SVGPathElement>("armRo")];
-const pupils = $<SVGGElement>("pupils");
-const pupilDots = Array.from(pupils.querySelectorAll<SVGCircleElement>(".pupil"));
-const wheel = $<SVGGElement>("wheel");
-const badge = $<SVGTextElement>("badge");
-const mbtn = [$<SVGPathElement>("mbl"), $<SVGPathElement>("mbr")];
+const el = {
+  paw: [$<SVGGElement>("pawL"), $<SVGGElement>("pawR")],
+  arm: [$<SVGPathElement>("armL"), $<SVGPathElement>("armR")],
+  armOut: [$<SVGPathElement>("armLo"), $<SVGPathElement>("armRo")],
+  pupil: [$<SVGGElement>("pupL"), $<SVGGElement>("pupR")],
+  pupilDot: [$<SVGGElement>("pupL").querySelector("circle")!, $<SVGGElement>("pupR").querySelector("circle")!],
+  head: $<SVGGElement>("headmove"),
+  body: $<SVGGElement>("body"),
+  tail: $<SVGGElement>("tailw"),
+  mouse: $<SVGGElement>("mouseg"),
+  wheel: $<SVGGElement>("wheel"),
+  badge: $<SVGTextElement>("badge"),
+  mbtn: [$<SVGPathElement>("mbl"), $<SVGPathElement>("mbr")],
+  pops: $<SVGGElement>("pops"),
+};
 
+// Write an attribute only when its text actually changed (no redundant SVG invalidation).
+const attrCache = new WeakMap<Element, Record<string, string>>();
+function setAttr(e: Element, name: string, value: string) {
+  let c = attrCache.get(e);
+  if (!c) attrCache.set(e, (c = {}));
+  if (c[name] !== value) {
+    c[name] = value;
+    e.setAttribute(name, value);
+  }
+}
+const f2 = (n: number) => (Math.round(n * 100) / 100).toString();
+
+// ======================================================================================
+// Motion primitives
+// ======================================================================================
+const springs: Spring[] = [];
+let rafId = 0;
+let lastFrame = 0;
+
+/**
+ * Damped spring. Retargeting keeps the current position AND velocity, so a new event
+ * during a movement never makes anything jump. Different channels get different
+ * stiffness / damping (snappy typing, loose tail, lazy head...).
+ */
+class Spring {
+  x: number;
+  v = 0;
+  t: number;
+  private k = 0;
+  private c = 0;
+  /** rest thresholds: settle as soon as the motion is below what can be seen */
+  private eps: number;
+  constructor(x: number, k: number, zeta: number, eps = 0.01) {
+    this.x = this.t = x;
+    this.eps = eps;
+    this.tune(k, zeta);
+    springs.push(this);
+  }
+  tune(k: number, zeta: number) {
+    this.k = k;
+    this.c = 2 * zeta * Math.sqrt(k);
+    return this;
+  }
+  to(t: number) {
+    if (t !== this.t) {
+      this.t = t;
+      kick();
+    }
+    return this;
+  }
+  impulse(dv: number) {
+    this.v += dv;
+    kick();
+  }
+  step(dt: number): boolean {
+    const d = this.x - this.t;
+    const e = this.eps, ev = e * 10;
+    if (d > -e && d < e && this.v > -ev && this.v < ev) {
+      this.x = this.t;
+      this.v = 0;
+      return false;
+    }
+    // semi-implicit Euler: stable for the stiffness range used here at <=1/60 s substeps
+    this.v += (-this.k * d - this.c * this.v) * dt;
+    this.x += this.v * dt;
+    return true;
+  }
+}
+
+function kick() {
+  if (!rafId) {
+    lastFrame = performance.now();
+    rafId = requestAnimationFrame(frame);
+  }
+}
+
+function frame(now: number) {
+  let dt = (now - lastFrame) / 1000;
+  lastFrame = now;
+  if (!(dt > 0)) dt = 1 / 60;
+  dt = Math.min(dt, 0.05);
+  const steps = Math.ceil(dt / (1 / 60));
+  const h = dt / steps;
+  let active = false;
+  for (let s = 0; s < steps; s++) {
+    active = false;
+    for (let i = 0; i < springs.length; i++) if (springs[i].step(h)) active = true;
+  }
+  render();
+  rafId = active ? requestAnimationFrame(frame) : 0;
+}
+
+// ======================================================================================
+// State
+// ======================================================================================
 let layout: KeyDef[] = [];
 let keyEls: SVGGElement[] = [];
 let settings: Settings;
 let mode: Mode = "awake";
 let lastActivity = performance.now();
 let idleTimer = 0;
-const held: Set<number>[] = [new Set(), new Set()];
-const returnTimer = [0, 0];
-const keyRelease = new Map<number, number>();
-let mouseHeld = 0;
-let badgeTimer = 0, wheelTimer = 0, flickTimer = 0;
 
-// ---------- paw tweening (rAF runs only while a paw is moving) ----------
-type V = { x: number; y: number; sx: number; sy: number };
-type Paw = { cur: V; from: V; to: V; t0: number; dur: number };
-const mk = (x: number, y: number): Paw => {
-  const v = { x, y, sx: 1, sy: 1 };
-  return { cur: { ...v }, from: { ...v }, to: { ...v }, t0: 0, dur: 0 };
-};
-const paws: Paw[] = [mk(REST[0][0], REST[0][1]), mk(REST[1][0], REST[1][1])];
-let raf = 0;
-
-function draw(h: number) {
-  const { x, y, sx, sy } = paws[h].cur;
-  pawEls[h].setAttribute("transform", `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)})`);
-  const [ax, ay] = SHOULDER[h];
-  // elbow bulges outward a little for a soft, chubby arm
-  const mx = (ax + x) / 2 + (h ? -6 : 6), my = Math.max(ay, y) + 2;
-  const d = `M${ax} ${ay} Q${mx.toFixed(1)} ${my.toFixed(1)} ${x.toFixed(1)} ${(y - 4).toFixed(1)}`;
-  armEls[h].setAttribute("d", d);
-  armOut[h].setAttribute("d", d);
-}
-
-function frame(now: number) {
-  raf = 0;
-  let moving = false;
-  for (let h = 0; h < 2; h++) {
-    const p = paws[h];
-    if (p.dur <= 0) continue;
-    const t = Math.min(1, (now - p.t0) / p.dur);
-    const e = 1 - Math.pow(1 - t, 3);
-    p.cur.x = p.from.x + (p.to.x - p.from.x) * e;
-    p.cur.y = p.from.y + (p.to.y - p.from.y) * e;
-    p.cur.sx = p.from.sx + (p.to.sx - p.from.sx) * e;
-    p.cur.sy = p.from.sy + (p.to.sy - p.from.sy) * e;
-    draw(h);
-    if (t < 1) moving = true;
-    else p.dur = 0;
+class Paw {
+  task: PawTask = "rest";
+  readonly x: Spring;
+  readonly y: Spring;
+  readonly press = new Spring(0, 1500, 0.55); // 0 = up, 1 = squashed on a key / button
+  readonly wrist = new Spring(0, 320, 0.5); // extra wrist twist (deg) on clicks / presses
+  readonly sx = new Spring(0, 220, 0.8); // shoulder anticipation offset
+  readonly sy = new Spring(0, 220, 0.8);
+  readonly held = new Set<number>(); // keys this paw is holding down
+  lastKey = -1e9;
+  returnTimer = 0;
+  readonly h: 0 | 1;
+  constructor(h: 0 | 1, x: number, y: number) {
+    this.h = h;
+    this.x = new Spring(x, 520, 0.72);
+    this.y = new Spring(y, 520, 0.72);
   }
-  if (moving) raf = requestAnimationFrame(frame);
+  /** Move the paw; the shoulder leans in first, proportional to the reach. */
+  go(x: number, y: number, k: number, zeta: number) {
+    this.x.tune(k, zeta).to(x);
+    this.y.tune(k, zeta).to(y);
+    const [ax, ay] = SHOULDER[this.h];
+    const dx = x - ax, dy = y - ay, d = Math.hypot(dx, dy) || 1;
+    const lead = clamp((d - 45) * 0.11, 0, 6);
+    this.sx.to((dx / d) * lead);
+    this.sy.to((dy / d) * lead * 0.5);
+  }
+}
+const paws = [new Paw(0, REST[0][0], REST[0][1]), new Paw(1, REST[1][0], REST[1][1])] as const;
+
+// eyes
+const pupX = [new Spring(0, 300, 0.62), new Spring(0, 300, 0.62)];
+const pupY = [new Spring(0, 300, 0.62), new Spring(0, 300, 0.62)];
+const pupR = [new Spring(9.5, 180, 0.9), new Spring(9.5, 180, 0.9)];
+let cursor: [number, number] | null = null; // real cursor in SVG units
+let lookAway: [number, number] | null = null;
+// head + body + tail + mouse
+const headX = new Spring(0, 110, 0.72, 0.02), headY = new Spring(0, 110, 0.72, 0.02), headRot = new Spring(0, 140, 0.45, 0.03);
+const lean = new Spring(0, 150, 0.7, 0.02), dip = new Spring(0, 260, 0.42, 0.02);
+const tail = new Spring(0, 42, 0.3, 0.08); // degrees: loose and swingy
+const mouseX = new Spring(0, 380, 0.82), mouseY = new Spring(0, 380, 0.82);
+let mouseHeld = 0;
+let lastMouseUse = -1e9;
+let mouseIdleTimer = 0;
+
+// ======================================================================================
+// Rendering (called once per animation frame)
+// ======================================================================================
+function render() {
+  // body: lean towards the active reach, dip on keystrokes
+  const L = lean.x, D = dip.x;
+  setAttr(el.body, "transform", `translate(${f2(L * 0.5)} ${f2(D)}) rotate(${f2(L * 0.3)} 150 195)`);
+  setAttr(el.tail, "transform", `rotate(${f2(tail.x)} 196 155)`);
+  setAttr(el.head, "transform", `translate(${f2(headX.x + L * 0.35)} ${f2(headY.x + D * 0.6)}) rotate(${f2(headRot.x)} 150 125)`);
+  setAttr(el.mouse, "transform", `translate(${f2(mouseX.x)} ${f2(mouseY.x)})`);
+  for (let e = 0; e < 2; e++) {
+    // project back onto the allowed ellipse if a spring overshoots (pupil size changes too)
+    const r = pupR[e].x;
+    const ax = EYE_RX - r - 0.6, ay = EYE_RY - r - 0.6;
+    let ox = pupX[e].x, oy = pupY[e].x;
+    const q = (ox / ax) ** 2 + (oy / ay) ** 2;
+    if (q > 1) {
+      const s = 1 / Math.sqrt(q);
+      ox *= s;
+      oy *= s;
+    }
+    setAttr(el.pupil[e], "transform", `translate(${f2(ox)} ${f2(oy)})`);
+    setAttr(el.pupilDot[e], "r", f2(r));
+  }
+  renderArm(0);
+  renderArm(1);
 }
 
-function moveTo(h: number, x: number, y: number, pressed: boolean, dur: number) {
+/**
+ * Arm = shoulder -> elbow -> wrist, drawn as one quadratic Bézier that passes through the
+ * elbow. The elbow bends outward (away from the body) more when the reach is short and
+ * straightens when the arm is extended; the paw rotates with the forearm's direction.
+ */
+function renderArm(h: 0 | 1) {
   const p = paws[h];
-  p.from = { ...p.cur };
-  p.to = pressed ? { x, y, sx: 1.04, sy: 0.84 } : { x, y, sx: 1, sy: 1 };
-  p.t0 = performance.now();
-  p.dur = dur;
-  if (!raf) raf = requestAnimationFrame(frame);
+  const press = p.press.x;
+  const px = p.x.x, py = p.y.x + press * 1.6;
+  const sx = SHOULDER[h][0] + p.sx.x + lean.x * 0.55;
+  const sy = SHOULDER[h][1] + p.sy.x + dip.x * 0.8;
+  const wx = px, wy = py - WRIST_UP;
+  const dx = wx - sx, dy = wy - sy;
+  const d = Math.hypot(dx, dy) || 1;
+  const out = h === 0 ? 1 : -1; // cat's left arm is on our right -> its elbow points right
+  let nx = -dy / d, ny = dx / d;
+  if (nx * out < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const bend = clamp((ARM_LEN - d) * 0.32, 1.2, 9);
+  const ex = sx + dx * 0.5 + nx * bend;
+  const ey = sy + dy * 0.5 + ny * bend + 1.5;
+  // control point so that the curve passes through the elbow at t = 0.5
+  const qx = 2 * ex - (sx + wx) / 2, qy = 2 * ey - (sy + wy) / 2;
+  const path = `M${f2(sx)} ${f2(sy)} Q${f2(qx)} ${f2(qy)} ${f2(wx)} ${f2(wy)}`;
+  setAttr(el.arm[h], "d", path);
+  setAttr(el.armOut[h], "d", path);
+  // wrist follows the forearm (elbow -> wrist), plus its own twist spring
+  const fore = Math.atan2(wx - ex, wy - ey) * (180 / Math.PI);
+  const rot = clamp(-fore * 0.38 + p.wrist.x, -24, 24);
+  setAttr(
+    el.paw[h],
+    "transform",
+    `translate(${f2(px)} ${f2(py)}) rotate(${f2(rot)}) scale(${f2(1 + press * 0.05)} ${f2(1 - press * 0.16)})`,
+  );
 }
 
-function restPaw(h: number) {
-  if (mode === "sleep") return moveTo(h, h ? 122 : 178, 170, false, 400);
-  if (mode === "daydream") return moveTo(h, h ? 128 : 172, 171, false, 400);
-  if (h === 1) return moveTo(1, MOUSE[0] + mouseOff[0], MOUSE[1] + mouseOff[1], mouseHeld > 0, BACK_MS);
-  moveTo(h, REST[h][0], REST[h][1], false, BACK_MS);
-}
+// ======================================================================================
+// Keyboard
+// ======================================================================================
+const MOD_KEYS = new Set(["tab", "caps", "lshift", "rshift", "lctrl", "lalt", "lmeta", "rmeta", "ralt", "backspace", "backslash", "left", "updown", "right"]);
+const ACC_KEYS = new Set(["enter", "grave"]);
 
-// ---------- keyboard ----------
-// top-left of a key as we see it (rows and columns mirrored)
 function keyPos(k: KeyDef): [number, number] {
   return [KX0 + (15 - k.x - k.w) * U, Y0 + (4 - k.row) * RH];
 }
@@ -111,23 +294,23 @@ function keyCenter(k: KeyDef): [number, number] {
 
 function buildKeyboard() {
   const frag = document.createDocumentFragment();
-  const el = (tag: string, attrs: Record<string, string | number>) => {
+  const mk = (tag: string, attrs: Record<string, string | number>) => {
     const e = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
     return e;
   };
   keyEls = layout.map((k) => {
-    const g = el("g", { class: "k" }) as SVGGElement;
+    const cls = "k" + (MOD_KEYS.has(k.name) ? " mod" : ACC_KEYS.has(k.name) ? " acc" : "");
+    const g = mk("g", { class: cls }) as SVGGElement;
     const [px, py] = keyPos(k);
     const x = px + 0.55, y = py + 0.5;
     const w = k.w * U - 1.1, hgt = RH - 1;
-    g.appendChild(el("rect", { class: "kside", x, y, width: w, height: hgt, rx: 1.9 }));
-    const top = el("g", { class: "kt" });
-    top.appendChild(el("rect", { class: "ktop", x: x + 0.7, y: y + 0.2, width: w - 1.4, height: hgt - 2, rx: 1.5 }));
+    g.appendChild(mk("rect", { class: "kside", x, y, width: w, height: hgt, rx: 1.9 }));
+    const top = mk("g", { class: "kt" });
+    top.appendChild(mk("rect", { class: "ktop", x: x + 0.7, y: y + 0.2, width: w - 1.4, height: hgt - 2, rx: 1.5 }));
     if (k.label) {
       const [cx, cy] = keyCenter(k);
-      // printed for the cat, so upside-down from our side
-      const t = el("text", { class: "klabel", x: cx, y: cy + 0.6, transform: `rotate(180 ${cx} ${cy - 1})` });
+      const t = mk("text", { class: "klabel", x: cx, y: cy + 0.6, transform: `rotate(180 ${cx} ${cy - 1})` });
       t.textContent = k.label;
       top.appendChild(t);
     }
@@ -138,14 +321,206 @@ function buildKeyboard() {
   $<SVGGElement>("keys").appendChild(frag);
 }
 
-// ---------- modes / idle ----------
+// ======================================================================================
+// Paw behaviours
+// ======================================================================================
+function restPose(h: 0 | 1): [number, number] {
+  if (mode === "sleep") return h ? [124, 168] : [176, 168];
+  if (mode === "daydream") return h ? [128, 166] : [172, 166];
+  return [REST[h][0], REST[h][1]];
+}
+
+/** RETURNING: slow, soft spring back to the resting pose. */
+function returnPaw(h: 0 | 1) {
+  const p = paws[h];
+  p.task = "rest";
+  const [x, y] = restPose(h);
+  p.go(x, y, 150, 0.86);
+  p.press.to(0);
+  p.wrist.to(0);
+  updateLean();
+}
+
+/** MOUSE_REACH -> MOUSE_ACTIVE: right paw reaches for the mouse and stays on it. */
+function useMouse(fromTyping = false) {
+  lastMouseUse = performance.now();
+  const p = paws[1];
+  clearTimeout(mouseIdleTimer);
+  mouseIdleTimer = window.setTimeout(releaseMouse, MOUSE_IDLE_MS);
+  // don't steal the paw while it is typing (a stray cursor jiggle mid-word)
+  if (mode !== "awake" || p.held.size || (!fromTyping && performance.now() - p.lastKey < 260)) return;
+  if (p.task !== "mouse") {
+    p.task = "mouse";
+    clearTimeout(p.returnTimer);
+    p.go(MOUSE_PAW[0] + mouseX.t, MOUSE_PAW[1] + mouseY.t, 240, 0.78); // the reach: unhurried
+    updateLean();
+  } else {
+    followMouse();
+  }
+}
+
+/** Keep the paw on the (moving) mouse with a slight lag. */
+function followMouse() {
+  const p = paws[1];
+  if (p.task !== "mouse") return;
+  p.x.tune(300, 0.8).to(MOUSE_PAW[0] + mouseX.t);
+  p.y.tune(300, 0.8).to(MOUSE_PAW[1] + mouseY.t);
+}
+
+function releaseMouse() {
+  if (paws[1].task === "mouse" && mouseHeld === 0) returnPaw(1);
+}
+
+function updateLean() {
+  // lean the body slightly towards whichever paw reaches furthest
+  lean.to(clamp((paws[0].sx.t + paws[1].sx.t) * 0.6, -4, 4));
+}
+
+/** Keep the two paws from overlapping on the keyboard. */
+function avoidOther(h: 0 | 1, x: number): number {
+  const o = paws[h === 0 ? 1 : 0];
+  if (o.task === "mouse") return x;
+  const gap = 23;
+  return h === 0 ? Math.max(x, o.x.t + gap) : Math.min(x, o.x.t - gap);
+}
+
+// ======================================================================================
+// Eyes, head, tail
+// ======================================================================================
+function aimEyes() {
+  const target = lookAway ?? cursor;
+  const track = !!(settings?.eyes && mode === "awake" && target);
+  let near = false;
+  for (let e = 0; e < 2; e++) {
+    const r = pupR[e].t;
+    const ax = EYE_RX - r - 0.6, ay = EYE_RY - r - 0.6;
+    if (!track || !target) {
+      pupX[e].to(0);
+      pupY[e].to(0);
+      continue;
+    }
+    const vx = target[0] - EYE[e][0], vy = target[1] - EYE[e][1];
+    const d = Math.hypot(vx, vy) || 1;
+    const m = Math.min(1, d / 55); // proportional when close, pinned to the rim when far
+    // normalised direction * semi-axes keeps the pupil inside the eye ellipse
+    const ox = (vx / d) * m * ax, oy = (vy / d) * m * ay;
+    if (Math.abs(ox - pupX[e].t) > 0.08 || Math.abs(oy - pupY[e].t) > 0.08) {
+      pupX[e].to(ox);
+      pupY[e].to(oy);
+    }
+    if (d < 80 && !lookAway) near = true;
+  }
+  const r = near ? 11 : 9.5;
+  pupR[0].to(r);
+  pupR[1].to(r);
+  if (track && target) {
+    headX.to(clamp((target[0] - 150) * 0.012, -2.5, 2.5));
+    headY.to(clamp((target[1] - 80) * 0.008, -1.5, 1.5));
+  } else {
+    headX.to(0);
+    headY.to(0);
+  }
+}
+
+let lastCursorAt = 0;
+let lastCurious = 0;
+let curiousTimer = 0;
+let velX = 0, velY = 0;
+let mouseBackTimer = 0;
+let ctm: DOMMatrix | null = null;
+window.addEventListener("resize", () => (ctm = null));
+/** Window-local CSS px -> SVG user units (works for any window size / mini mode). */
+function screenToSvg(x: number, y: number): [number, number] {
+  if (!ctm) ctm = root.getScreenCTM()?.inverse() ?? new DOMMatrix();
+  return [ctm.a * x + ctm.c * y + ctm.e, ctm.b * x + ctm.d * y + ctm.f];
+}
+
+/** Real system cursor (window-local CSS px from Rust) -> SVG space. */
+function onCursor(lx: number, ly: number) {
+  const now = performance.now();
+  const p = screenToSvg(lx, ly);
+  const prev = cursor;
+  cursor = p;
+  if (prev) {
+    const dt = Math.max(0.016, (now - lastCursorAt) / 1000);
+    const jx = p[0] - prev[0], jy = p[1] - prev[1];
+    // smoothed velocity (svg units / s)
+    velX = velX * 0.4 + (jx / dt) * 0.6;
+    velY = velY * 0.4 + (jy / dt) * 0.6;
+    const jump = Math.hypot(jx, jy);
+    // CURIOUS: a sudden big cursor jump makes the cat tilt its head toward it
+    if (jump > 160 && now - lastCurious > 1500 && mode === "awake" && settings.eyes) {
+      lastCurious = now;
+      headRot.to(clamp(jx * 0.02, -6, 6));
+      clearTimeout(curiousTimer);
+      curiousTimer = window.setTimeout(() => headRot.to(0), 700);
+    }
+    // the cat's mouse slides with the real one (and returns to centre when it stops)
+    if (Math.hypot(velX, velY) > 40) {
+      activity();
+      mouseX.to(clamp(velX * 0.006, -7, 7));
+      mouseY.to(clamp(velY * 0.006, -5, 5));
+      clearTimeout(mouseBackTimer);
+      mouseBackTimer = window.setTimeout(() => {
+        velX = velY = 0;
+        mouseX.to(0);
+        mouseY.to(0);
+        followMouse();
+      }, 140);
+      useMouse();
+      followMouse();
+    }
+  }
+  lastCursorAt = now;
+  if (lookAway && Math.hypot(velX, velY) > 200) lookAway = null; // snap back to a moving cursor
+  aimEyes();
+}
+
+function lookAwayLoop() {
+  // now and then glance elsewhere for a moment while the cursor is still
+  if (mode === "awake" && settings?.eyes && performance.now() - lastCursorAt > 2500) {
+    lookAway = [rand(60, 240), rand(20, 160)];
+    aimEyes();
+    setTimeout(() => {
+      lookAway = null;
+      aimEyes();
+    }, rand(600, 1200));
+  }
+  setTimeout(lookAwayLoop, rand(7000, 16000));
+}
+
+function tailLoop() {
+  if (mode !== "sleep") tail.impulse(rand(25, 55) * (Math.random() < 0.5 ? -1 : 1));
+  setTimeout(tailLoop, rand(8000, 16000));
+}
+
+function blinkLoop() {
+  if (mode !== "sleep" && !root.classList.contains("pet")) {
+    root.classList.add("blink");
+    setTimeout(() => root.classList.remove("blink"), 120);
+    if (Math.random() < 0.18)
+      setTimeout(() => {
+        root.classList.add("blink");
+        setTimeout(() => root.classList.remove("blink"), 110);
+      }, 260); // occasional double blink
+  }
+  setTimeout(blinkLoop, rand(2500, 6500));
+}
+
+// ======================================================================================
+// Modes / idle
+// ======================================================================================
 function setMode(m: Mode) {
   if (m === mode) return;
   mode = m;
   root.classList.remove("awake", "daydream", "sleep");
   root.classList.add(m);
-  if (m !== "awake") pupils.setAttribute("transform", "");
-  for (const h of [0, 1]) if (!held[h].size) restPaw(h);
+  if (m !== "awake") {
+    lookAway = null;
+    headRot.to(0);
+  }
+  for (const h of [0, 1] as const) if (!paws[h].held.size && (m !== "awake" || paws[h].task !== "mouse")) returnPaw(h);
+  aimEyes();
 }
 
 function activity() {
@@ -162,39 +537,26 @@ function checkIdle() {
   idleTimer = window.setTimeout(checkIdle, Math.max(50, next));
 }
 
-function blinkLoop() {
-  if (mode !== "sleep" && !root.classList.contains("pet")) {
-    root.classList.add("blink");
-    setTimeout(() => root.classList.remove("blink"), 120);
-  }
-  setTimeout(blinkLoop, 2500 + Math.random() * 4000);
-}
-
-function flickTail() {
-  root.classList.add("flick");
-  clearTimeout(flickTimer);
-  flickTimer = window.setTimeout(() => root.classList.remove("flick"), 260);
-}
-
+let badgeTimer = 0;
 function showBadge(text: string) {
-  badge.textContent = text;
-  badge.classList.add("on");
+  el.badge.textContent = text;
+  el.badge.classList.add("on");
   clearTimeout(badgeTimer);
-  badgeTimer = window.setTimeout(() => badge.classList.remove("on"), 700);
+  badgeTimer = window.setTimeout(() => el.badge.classList.remove("on"), 700);
 }
 
-// ---------- input from Rust ----------
-// ---------- typed characters that float up and fade ----------
+// ======================================================================================
+// Typed characters
+// ======================================================================================
 const SYMBOL: Record<string, string> = {
   space: "␣", enter: "⏎", backspace: "⌫", tab: "⇥", caps: "⇪", lshift: "⇧", rshift: "⇧",
   lctrl: "⌃", lalt: "⌥", ralt: "⌥", lmeta: "⌘", rmeta: "⌘", left: "←", right: "→", updown: "↕",
 };
 if (!/Mac/i.test(navigator.platform)) Object.assign(SYMBOL, { lalt: "Alt", ralt: "Alt", lctrl: "Ctrl", lmeta: "⊞", rmeta: "⊞" });
-const popLayer = $<SVGGElement>("pops");
 function pop(k: KeyDef, ch: string) {
   const text = ch.trim() ? ch : SYMBOL[k.name] ?? k.label.toLowerCase();
   if (!text) return;
-  while (popLayer.childElementCount > 14) popLayer.firstElementChild!.remove();
+  while (el.pops.childElementCount > 14) el.pops.firstElementChild!.remove();
   const [x, y] = keyCenter(k);
   const t = document.createElementNS(NS, "text");
   t.setAttribute("class", "pop");
@@ -202,107 +564,124 @@ function pop(k: KeyDef, ch: string) {
   t.setAttribute("y", (y - 14).toFixed(1));
   t.textContent = text;
   t.addEventListener("animationend", () => t.remove(), { once: true });
-  popLayer.appendChild(t);
+  el.pops.appendChild(t);
 }
 
-// ---------- the cat's mouse slides when you move yours ----------
-const mouseG = $<SVGGElement>("mouseg");
-const mouseOff: [number, number] = [0, 0];
-let mouseBackTimer = 0;
-function setMouseOff(x: number, y: number, pawMs: number) {
-  mouseOff[0] = x;
-  mouseOff[1] = y;
-  mouseG.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
-  if (!held[1].size && mode === "awake") moveTo(1, MOUSE[0] + x, MOUSE[1] + y, mouseHeld > 0, pawMs);
-}
-function onMouseMove(dx: number, dy: number) {
-  activity();
-  const clamp = (v: number, m: number) => Math.max(-m, Math.min(m, v));
-  setMouseOff(clamp(mouseOff[0] * 0.5 + dx * 0.12, 7), clamp(mouseOff[1] * 0.5 + dy * 0.12, 5), 90);
-  clearTimeout(mouseBackTimer);
-  mouseBackTimer = window.setTimeout(() => setMouseOff(0, 0, 220), 160);
-}
+// ======================================================================================
+// Input from Rust
+// ======================================================================================
+const keyRelease = new Map<number, number>();
 
+/** TYPING: one real key event -> one physical reaction of the right paw. */
 function onKey(id: number, hand: number, down: boolean, ch = "") {
   activity();
+  const h = (hand ? 1 : 0) as 0 | 1;
+  const p = paws[h];
   const k = id === 255 ? undefined : layout[id];
   const kEl = k ? keyEls[id] : undefined;
-  const set = held[hand];
-  clearTimeout(returnTimer[hand]);
   if (down) {
-    set.add(id);
+    p.held.add(id);
+    p.lastKey = performance.now();
+    p.task = "key";
+    clearTimeout(p.returnTimer);
     if (kEl) {
       kEl.classList.add("on");
-      // safety net in case a key-up is swallowed (e.g. secure input fields)
-      clearTimeout(keyRelease.get(id));
+      clearTimeout(keyRelease.get(id)); // safety net if a key-up is ever swallowed
       keyRelease.set(id, window.setTimeout(() => onKey(id, hand, false), 4000));
     }
+    let x: number, y: number;
     if (k) {
-      const [x, y] = keyCenter(k);
-      moveTo(hand, x, y + 3.5, true, MOVE_MS); // sit slightly low so the lit key peeks out
+      [x, y] = keyCenter(k);
+      y += 3.5; // sit slightly low so the lit key peeks out
       pop(k, ch);
     } else {
-      moveTo(hand, hand ? 112 : 189, 181, true, MOVE_MS);
-      showBadge(hand ? "right paw" : "left paw");
+      [x, y] = h ? [118, 182] : [182, 182];
+      showBadge(h ? "right paw" : "left paw");
     }
+    x = avoidOther(h, x + rand(-1.2, 1.2));
+    // each strike is a little different; long reaches (e.g. off the mouse) are softer
+    const reach = Math.hypot(x - p.x.x, y - p.y.x);
+    p.go(x, y, rand(780, 1050) * clamp(40 / (reach || 1), 0.45, 1), rand(0.6, 0.7));
+    p.press.to(1);
+    p.wrist.to(rand(-5, 5));
+    dip.impulse(rand(10, 18)); // small body bob
+    if (Math.random() < 0.25) tail.impulse(rand(-20, 20));
+    updateLean();
   } else {
-    if (!set.delete(id)) return;
+    if (!p.held.delete(id)) return;
     if (kEl) {
       kEl.classList.remove("on");
       clearTimeout(keyRelease.get(id));
       keyRelease.delete(id);
     }
-    const p = paws[hand].to;
-    moveTo(hand, p.x, p.y - 1.5, false, 50); // lift
-    if (!set.size) returnTimer[hand] = window.setTimeout(() => restPaw(hand), RETURN_MS);
+    if (p.held.size) return;
+    p.press.to(0);
+    p.wrist.to(0);
+    p.y.to(p.y.t - 1.5); // lift off the key
+    p.returnTimer = window.setTimeout(() => {
+      if (p.held.size) return;
+      // the right paw goes back to the mouse if it was just using it
+      if (h === 1 && performance.now() - lastMouseUse < 1500) {
+        p.task = "rest";
+        useMouse(true);
+      } else returnPaw(h);
+    }, rand(150, 230));
   }
 }
 
+/** CLICKING: paw squashes onto the button, wrist reacts, tail flicks. */
 function onButton(b: number, down: boolean) {
   activity();
   mouseHeld = Math.max(0, mouseHeld + (down ? 1 : -1));
-  if (b < 2) mbtn[b].classList.toggle("on", down);
-  if (!held[1].size) {
-    clearTimeout(returnTimer[1]);
-    // left button is on the cat's left = our right
-    moveTo(1, MOUSE[0] + mouseOff[0] + (b === 0 ? 4 : b === 1 ? -4 : 0), MOUSE[1] + mouseOff[1] + 2, mouseHeld > 0, 45);
+  if (b < 2) el.mbtn[b].classList.toggle("on", down);
+  useMouse();
+  const p = paws[1];
+  if (p.task !== "mouse") return;
+  if (down) {
+    p.press.to(1);
+    // left button is on the cat's left = our right: nudge the paw toward the pressed side
+    p.x.to(MOUSE_PAW[0] + mouseX.t + (b === 0 ? 3.5 : b === 1 ? -3.5 : 0));
+    p.y.to(MOUSE_PAW[1] + mouseY.t + 2.5);
+    p.wrist.impulse(b === 1 ? -60 : 60);
+    mouseY.impulse(25);
+    tail.impulse(rand(30, 50) * (b === 1 ? -1 : 1));
+  } else {
+    p.press.to(0);
+    followMouse();
   }
 }
 
+let wheelTimer = 0;
 function onWheel(dir: number) {
   activity();
-  if (!held[1].size) moveTo(1, MOUSE[0] + mouseOff[0], MOUSE[1] + mouseOff[1] + 3, false, 60);
-  wheel.classList.remove("spin-up", "spin-down");
-  void wheel.getBoundingClientRect(); // restart the animation
-  wheel.classList.add(dir > 0 ? "spin-up" : "spin-down");
+  useMouse();
+  if (paws[1].task === "mouse") paws[1].press.impulse(6);
+  el.wheel.classList.remove("spin-up", "spin-down");
+  void el.wheel.getBoundingClientRect(); // restart the CSS animation
+  el.wheel.classList.add(dir > 0 ? "spin-up" : "spin-down");
   clearTimeout(wheelTimer);
-  wheelTimer = window.setTimeout(() => wheel.classList.remove("spin-up", "spin-down"), 420);
-  flickTail();
+  wheelTimer = window.setTimeout(() => el.wheel.classList.remove("spin-up", "spin-down"), 420);
 }
 
-function onEye(x: number, y: number, near: number) {
-  if (mode === "sleep") return;
-  activity();
-  pupils.setAttribute("transform", `translate(${((x / 100) * 3.6).toFixed(2)} ${((y / 100) * 4).toFixed(2)})`);
-  const r = near ? "11" : "9.5";
-  for (const p of pupilDots) if (p.getAttribute("r") !== r) p.setAttribute("r", r);
-}
-
+const COAT_KEYS = Object.keys(COATS.ginger).concat(["modkey", "acc"]) as (keyof Coat)[];
 function applySettings(s: Settings) {
   settings = s;
   const c = COATS[s.coat] ?? COATS.ginger;
   const st = document.documentElement.style;
-  for (const [k, v] of Object.entries(c)) st.setProperty(`--${k}`, v);
+  for (const k of COAT_KEYS) {
+    const v = c[k];
+    if (v) st.setProperty(`--${k}`, v);
+    else st.removeProperty(`--${k}`);
+  }
   root.style.opacity = String(s.opacity / 100);
   document.body.classList.toggle("green", s.green);
   root.classList.toggle("privacy", s.privacy);
-  if (!s.eyes) {
-    pupils.setAttribute("transform", "");
-    pupilDots.forEach((p) => p.setAttribute("r", "9.5"));
-  }
+  aimEyes();
 }
 
-// ---------- pointer: pat the head, drag the rest, right-click for the menu ----------
+// ======================================================================================
+// Pointer: pat the head, drag the rest, right-click for the menu
+// ======================================================================================
 const headHit = $<SVGEllipseElement>("headhit");
 const endPet = () => root.classList.remove("pet");
 headHit.addEventListener("pointerdown", (e) => {
@@ -310,6 +689,8 @@ headHit.addEventListener("pointerdown", (e) => {
   e.stopPropagation();
   activity();
   root.classList.add("pet");
+  headRot.to(-6);
+  setTimeout(() => headRot.to(0), 900);
 });
 headHit.addEventListener("pointerleave", endPet);
 window.addEventListener("pointerup", endPet);
@@ -323,26 +704,40 @@ window.addEventListener("contextmenu", (e) => {
 });
 window.addEventListener("keydown", (e) => e.preventDefault());
 
-// ---------- boot ----------
+// ======================================================================================
+// Boot
+// ======================================================================================
 async function boot() {
   const init = await invoke<{ layout: KeyDef[]; settings: Settings }>("get_init");
   layout = init.layout;
   buildKeyboard();
   applySettings(init.settings);
-  draw(0);
-  draw(1);
+  render();
   activity();
   blinkLoop();
+  setTimeout(tailLoop, 4000);
+  setTimeout(lookAwayLoop, 9000);
   await Promise.all([
     listen<[number, number, number, string]>("k", (e) => onKey(e.payload[0], e.payload[1], e.payload[2] === 1, e.payload[3])),
-    listen<[number, number]>("m", (e) => onMouseMove(e.payload[0], e.payload[1])),
     listen<[number, number]>("b", (e) => onButton(e.payload[0], e.payload[1] === 1)),
     listen<number>("w", (e) => onWheel(e.payload)),
-    listen<[number, number, number]>("e", (e) => settings.eyes && onEye(...e.payload)),
+    listen<[number, number]>("c", (e) => onCursor(e.payload[0], e.payload[1])),
     listen<Settings>("s", (e) => applySettings(e.payload)),
   ]);
 }
 
 boot();
 
-if ((window as any).__TEST__) (window as any).__setMode = setMode;
+// test hooks (only when a test harness sets window.__TEST__)
+if ((window as any).__TEST__) {
+  Object.assign(window as any, {
+    __setMode: setMode,
+    __state: () => ({
+      mode,
+      active: springs.map((x, i) => [i, x.x, x.t, x.v]).filter((a) => a[1] !== a[2] || a[3] !== 0),
+      paws: paws.map((p) => ({ task: p.task, x: p.x.x, y: p.y.x })),
+      raf: rafId !== 0,
+      pupils: pupX.map((s, i) => [s.x, pupY[i].x]),
+    }),
+  });
+}

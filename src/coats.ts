@@ -3,6 +3,7 @@ export type Coat = {
   outline: string; inner: string; eye: string; line: string; nose: string; whisker: string;
   kb: string; kbside: string; key: string; keyside: string; lit: string; klabel: string;
   mouse: string; mouseside: string;
+  modkey?: string; acc?: string;
 };
 
 const base = {
@@ -22,6 +23,11 @@ const light = { line: "#e4def0", whisker: "#e4def0", outline: "rgba(0,0,0,0.55)"
 export const COATS: Record<string, Coat> = {
   ginger: c("#f5ad62", "#fee6c8", { patch: "#ea9445", point: "#ec9a4a" }),
   black: c("#2d2c36", "#3c3b47", { ...light, eye: "#f9e78f", nose: "#b07888", inner: "#8a6474" }),
+  noir: c("#1d1c22", "#25242b", {
+    ...light, outline: "rgba(0,0,0,0.6)", eye: "#c9d96c", nose: "#4b3b44", inner: "#5c4852",
+    kb: "#2a292e", kbside: "#131216", key: "#fbfaf6", keyside: "#d8d4cb", modkey: "#e2ded5",
+    acc: "#f4a64a", lit: "#ffc95c", klabel: "#8a857b", mouse: "#fbfaf6", mouseside: "#d8d4cb",
+  }),
   white: c("#fcfbf8", "#ffffff", { point: "#f3eee8", whisker: "#8a8494", outline: "rgba(90,80,100,0.32)" }),
   gray: c("#a3a9b4", "#dcdfe5", { patch: "#8d939e" }),
   siamese: c("#f5e9d7", "#fdf7ee", { mask: "#6e4d3c", point: "#5f4133", paw: "#6e4d3c", eye: "#cfe8ff", whisker: "#8f7b6c" }),
