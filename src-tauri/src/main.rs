@@ -7,7 +7,7 @@ mod settings;
 use input::InputEvent;
 use keymap::KeyDef;
 use serde::Serialize;
-use settings::{eye_vector, Settings, COATS, OPACITIES};
+use settings::{to_local, Settings, COATS, OPACITIES};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
 use std::sync::{mpsc, Mutex};
@@ -220,8 +220,7 @@ fn dispatcher(app: AppHandle, rx: mpsc::Receiver<InputEvent>) {
     let mut next = Instant::now() + tick;
     let mut still_ticks = 0u32;
     let mut last_save = Instant::now();
-    let mut last_cursor = (f64::NAN, f64::NAN);
-    let mut last_eye = (i8::MAX, i8::MAX, u8::MAX);
+    let mut last_local = (i32::MIN, i32::MIN);
 
     loop {
         match rx.recv_timeout(next.saturating_duration_since(Instant::now())) {
@@ -262,29 +261,17 @@ fn dispatcher(app: AppHandle, rx: mpsc::Receiver<InputEvent>) {
         if now < next {
             continue;
         }
+        // Real system cursor -> logical px relative to the window's top-left corner.
+        // The webview maps that into SVG space (handles mini size / any scaling).
         let scale = st.geo.scale_milli.load(Relaxed) as f64 / 1000.0;
         if let Some(c) = input::cursor_physical(scale) {
-            let (dx, dy) = (c.0 - last_cursor.0, c.1 - last_cursor.1);
-            if last_cursor.0.is_nan() || dx.abs() > 0.5 || dy.abs() > 0.5 {
-                if !last_cursor.0.is_nan() {
-                    // logical px moved since the last tick -> the cat's mouse slides too
-                    let s = scale.max(0.5);
-                    let m = ((dx / s).round().clamp(-120.0, 120.0) as i16, (dy / s).round().clamp(-120.0, 120.0) as i16);
-                    let _ = app.emit("m", m);
-                }
-                last_cursor = c;
+            let g = &st.geo;
+            let local = to_local(c, (g.x.load(Relaxed), g.y.load(Relaxed)), scale);
+            if local != last_local {
+                last_local = local;
                 still_ticks = 0;
                 tick = fast;
-                if st.eyes.load(Relaxed) {
-                    let g = &st.geo;
-                    let eye = eye_vector(c, (g.x.load(Relaxed), g.y.load(Relaxed)), (g.w.load(Relaxed), g.h.load(Relaxed)));
-                    if eye != last_eye {
-                        last_eye = eye;
-                        let _ = app.emit("e", eye);
-                    }
-                } else {
-                    last_eye = (i8::MAX, i8::MAX, u8::MAX);
-                }
+                let _ = app.emit("c", local);
             } else {
                 still_ticks += 1;
                 if still_ticks > 60 {

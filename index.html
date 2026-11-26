@@ -24,6 +24,9 @@
           <stop offset="1" stop-color="#000" stop-opacity="0.16" />
         </radialGradient>
         <clipPath id="abovekb"><rect x="0" y="0" width="300" height="154.5" /></clipPath>
+        <!-- pupils can never leave the eye whites -->
+        <clipPath id="eyeclipL"><ellipse cx="124" cy="80" rx="14" ry="15.5" /></clipPath>
+        <clipPath id="eyeclipR"><ellipse cx="176" cy="80" rx="14" ry="15.5" /></clipPath>
       </defs>
 
       <g id="cat" class="lift">
@@ -68,7 +71,7 @@
       <g id="pawR"><path class="paw ol" d="M-12 -2 C-12.5 -9 -6 -11.5 0 -11.5 C6 -11.5 12.5 -9 12 -2 C12 3 11.6 6.8 10.2 8.4 C9.2 10.9 6.2 11.2 5.5 9.4 C5 11.6 0.7 11.7 0 9.8 C-0.7 11.7 -5 11.6 -5.5 9.4 C-6.2 11.2 -9.2 10.9 -10.2 8.4 C-11.6 6.8 -12 3 -12 -2 Z" /><ellipse class="pawhl" cx="-3" cy="-5" rx="6" ry="3" /><path class="toe" d="M-5.5 9.3 Q-5.6 7.2 -5 5.6 M0 9.7 L0 5.9 M5.5 9.3 Q5.6 7.2 5 5.6" /></g>
       <g id="pops"></g>
 
-      <g class="lift">
+      <g class="lift"><g id="headmove">
         <g id="head">
           <path class="ear ol" d="M90 66 C84 36 89 14 101 8 C110 4 127 18 140 32 Z" />
           <path class="ear ol" d="M210 66 C216 36 211 14 199 8 C190 4 173 18 160 32 Z" />
@@ -83,14 +86,16 @@
           <g id="eyes">
             <ellipse class="eyew" cx="124" cy="80" rx="14" ry="15.5" />
             <ellipse class="eyew" cx="176" cy="80" rx="14" ry="15.5" />
-            <g id="pupils">
+            <g clip-path="url(#eyeclipL)"><g id="pupL">
               <circle class="pupil" cx="124" cy="81" r="9.5" />
-              <circle class="pupil" cx="176" cy="81" r="9.5" />
               <circle class="shine" cx="119.5" cy="75.5" r="3.4" />
-              <circle class="shine" cx="171.5" cy="75.5" r="3.4" />
               <circle class="shine" cx="128" cy="86" r="1.6" />
+            </g></g>
+            <g clip-path="url(#eyeclipR)"><g id="pupR">
+              <circle class="pupil" cx="176" cy="81" r="9.5" />
+              <circle class="shine" cx="171.5" cy="75.5" r="3.4" />
               <circle class="shine" cx="180" cy="86" r="1.6" />
-            </g>
+            </g></g>
           </g>
           <g id="closed" class="lines">
             <path d="M111 82 Q124 91 137 82" />
@@ -107,7 +112,7 @@
             <path d="M185 97 L216 92 M185 102 L214 105" />
           </g>
         </g>
-      </g>
+      </g></g>
 
       <text id="badge" x="150" y="12"></text>
       <ellipse id="headhit" cx="150" cy="70" rx="68" ry="62" fill="transparent" />

@@ -10,10 +10,11 @@ A tiny desktop cat that sits on your screen and types along with you, for macOS 
   The keyboard faces the cat, like a real cat sitting at its desk
 - Every typed character, including Persian letters, pops up from the key and fades away
 - Right paw holds the mouse: it slides when you move yours, the clicked button lights up, and the wheel spins when you scroll
-- Eyes follow your pointer, and the pupils get bigger when the pointer is close
+- Each eye tracks the **real cursor** independently, mapped into the cat's SVG space. Pupils dilate when it's close, get clipped to the eye, glance away now and then, and the head tilts when the cursor suddenly jumps
 - Blinks, daydreams after 25 s, falls asleep after 90 s (Zzz and breathing), and wakes up on input
 - Press and hold its head to pat it 😊
-- 12 coats: Ginger, Midnight, Snow, Smoke, Siamese, Tuxedo, Cream, Russian Blue, Cocoa, Calico, Sakura, Mint
+- Arms bend at the elbow with shoulder anticipation and wrist rotation, and every move is spring physics that retargets mid-motion without jumps
+- 13 coats, including **Noir** (a black cat with a light keyboard and orange keys): Ginger, Midnight, Snow, Smoke, Siamese, Tuxedo, Cream, Russian Blue, Cocoa, Calico, Sakura, Mint
 - Mini size, opacity, always-on-top toggle, green screen for streaming
 - **Lock / click-through**: `Ctrl+Alt+L` (`Ctrl+Option+L` on Mac)
 - **Privacy mode**: `Ctrl+Alt+P` shows only which paw is used, never which key
@@ -60,7 +61,7 @@ pushing again with the same version replaces that release's installers.
 | Input | Native hooks written directly against the OS APIs, with no extra crates: macOS `CGEventTap` (listen-only), Windows `WH_KEYBOARD_LL` / `WH_MOUSE_LL`, using physical scan codes |
 | Threads | The hook thread only maps codes and sends them on a channel. A dispatcher thread de-duplicates them and emits tiny events like `[keyId, hand, down]` |
 | Eyes | The cursor is polled at 30 Hz only while it moves, and at about 8 Hz when it's still. Events are emitted only when the pupil position actually changes |
-| UI | Vanilla TypeScript + one inline SVG, with no framework (about 21 KB JS). Paw tweens use `requestAnimationFrame` only while a paw is moving. Idle uses 0 % CPU |
+| UI | Vanilla TypeScript + one inline SVG, with no framework. A tiny spring engine (position, velocity, damping, retargeting) drives independent layers (eyes, paws, head, body, tail, mouse) from a single `requestAnimationFrame` loop that only runs while something is moving |
 | Settings | Native menus (tray + right-click) instead of a second WebView window, which saves about 30 MB of RAM |
 
 Project layout:
