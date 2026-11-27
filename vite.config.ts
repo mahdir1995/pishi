@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { resolve } from "path";
 
 export default defineConfig({
   clearScreen: false,
@@ -10,5 +11,8 @@ export default defineConfig({
     cssMinify: true,
     modulePreload: false,
     reportCompressedSize: false,
+    rollupOptions: {
+      input: { main: resolve(__dirname, "index.html"), guide: resolve(__dirname, "guide.html") },
+    },
   },
 });
