@@ -30,6 +30,8 @@ body.green { background: #00ff00; }
 .arm { fill: none; stroke: var(--fur); stroke-width: 15; stroke-linecap: round; }
 .armo { fill: none; stroke: var(--outline); stroke-width: 19.4; stroke-linecap: round; }
 .paw { fill: var(--paw); }
+.hindhl { fill: #fff; opacity: 0.1; }
+.crease { fill: none; stroke: var(--outline); stroke-width: 1.4; stroke-linecap: round; }
 .toe { fill: none; stroke: var(--outline); stroke-width: 1.3; stroke-linecap: round; }
 .pawhl { fill: #fff; opacity: 0.22; }
 
@@ -76,6 +78,18 @@ body.green { background: #00ff00; }
   100% { opacity: 0; transform: translateY(-48px) scale(0.9); }
 }
 
+/* ear twitch */
+#earL, #earR { transform-box: view-box; transition: transform 0.12s ease-out; }
+#earL { transform-origin: 112px 52px; }
+#earR { transform-origin: 188px 52px; }
+.twitchL #earL { transform: rotate(-9deg); }
+.twitchR #earR { transform: rotate(9deg); }
+
+/* lounging: slow breathing once the cat has been still for a moment */
+#bodypose { transform-box: view-box; }
+.lounge.still #body { animation: breathe-lounge 4.4s ease-in-out infinite; }
+@keyframes breathe-lounge { 50% { transform: translateY(-0.8px) scale(1.006, 1.025); } }
+
 /* states */
 #closed, #happy, #zzz { display: none; }
 #cat, .lift, #head, #eyes, #body, #tail { transform-box: view-box; }
@@ -84,6 +98,7 @@ body.green { background: #00ff00; }
 #eyes { transform-origin: 150px 81px; transition: transform 70ms; }
 #tail { transform-origin: 196px 155px; transition: transform 0.3s; }
 #body { transform-origin: 150px 195px; }
+.lounge #body { transform-origin: 194px 156px; }
 
 .blink #eyes { transform: scaleY(0.08); }
 

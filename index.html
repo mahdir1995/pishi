@@ -32,9 +32,20 @@
       <g id="cat" class="lift">
         <g id="tailw"><path id="tail" class="tail ol" d="M194 162 C242 166 260 122 247 88 C242 74 227 77 231 90 C241 117 230 144 194 148 Z" /></g>
         <g id="body">
-          <ellipse class="fur ol" cx="150" cy="150" rx="58" ry="45" />
-          <ellipse fill="url(#shade)" cx="150" cy="150" rx="58" ry="45" />
-          <ellipse class="belly" cx="150" cy="158" rx="32" ry="30" />
+          <!-- the torso: sitting upright, or (lounging) reshaped into a long loaf lying on its side -->
+          <g id="bodypose">
+            <ellipse class="fur ol" vector-effect="non-scaling-stroke" cx="150" cy="150" rx="58" ry="45" />
+            <ellipse fill="url(#shade)" cx="150" cy="150" rx="58" ry="45" />
+            <ellipse id="belly" class="belly" cx="150" cy="158" rx="32" ry="30" />
+          </g>
+          <!-- hind legs folded at the back of the body (lounging only) -->
+          <g id="hind" opacity="0">
+            <ellipse class="paw ol" cx="240" cy="151" rx="11" ry="5.5" />
+            <ellipse class="fur ol" cx="229" cy="133" rx="24" ry="19" />
+            <ellipse class="hindhl" cx="224" cy="126" rx="13" ry="7" />
+            <path class="crease" d="M212 128 Q220 116 235 117" />
+            <ellipse class="paw ol" cx="215" cy="150" rx="13" ry="6.5" />
+          </g>
         </g>
         <g id="zzz">
           <text x="214" y="44">z</text>
@@ -71,12 +82,12 @@
       <g id="pawR"><path class="paw ol" d="M-12 -2 C-12.5 -9 -6 -11.5 0 -11.5 C6 -11.5 12.5 -9 12 -2 C12 3 11.6 6.8 10.2 8.4 C9.2 10.9 6.2 11.2 5.5 9.4 C5 11.6 0.7 11.7 0 9.8 C-0.7 11.7 -5 11.6 -5.5 9.4 C-6.2 11.2 -9.2 10.9 -10.2 8.4 C-11.6 6.8 -12 3 -12 -2 Z" /><ellipse class="pawhl" cx="-3" cy="-5" rx="6" ry="3" /><path class="toe" d="M-5.5 9.3 Q-5.6 7.2 -5 5.6 M0 9.7 L0 5.9 M5.5 9.3 Q5.6 7.2 5 5.6" /></g>
       <g id="pops"></g>
 
-      <g class="lift"><g id="headmove">
+      <g class="lift"><g id="headmove"><g id="headpose">
         <g id="head">
-          <path class="ear ol" d="M90 66 C84 36 89 14 101 8 C110 4 127 18 140 32 Z" />
-          <path class="ear ol" d="M210 66 C216 36 211 14 199 8 C190 4 173 18 160 32 Z" />
-          <path class="inner" d="M97 54 C95 36 98 23 104 18 C111 17 122 27 128 33 Z" />
-          <path class="inner" d="M203 54 C205 36 202 23 196 18 C189 17 178 27 172 33 Z" />
+          <g id="earL"><path class="ear ol" d="M90 66 C84 36 89 14 101 8 C110 4 127 18 140 32 Z" />
+            <path class="inner" d="M97 54 C95 36 98 23 104 18 C111 17 122 27 128 33 Z" /></g>
+          <g id="earR"><path class="ear ol" d="M210 66 C216 36 211 14 199 8 C190 4 173 18 160 32 Z" />
+            <path class="inner" d="M203 54 C205 36 202 23 196 18 C189 17 178 27 172 33 Z" /></g>
           <ellipse class="fur ol" cx="150" cy="80" rx="67" ry="53" />
           <path class="stripes" d="M150 29 L150 43 M139 30.5 Q141 37 139.5 41 M161 30.5 Q159 37 160.5 41 M84 82 L95 83 M86 90 L96 89 M216 82 L205 83 M214 90 L204 89" />
           <ellipse fill="url(#shade)" cx="150" cy="80" rx="67" ry="53" />
@@ -112,7 +123,7 @@
             <path d="M185 97 L216 92 M185 102 L214 105" />
           </g>
         </g>
-      </g></g>
+      </g></g></g>
 
       <text id="badge" x="150" y="12"></text>
       <ellipse id="headhit" cx="150" cy="70" rx="68" ry="62" fill="transparent" />

@@ -29,6 +29,8 @@ pub struct Settings {
     pub green: bool,
     pub mini: bool,
     pub on_top: bool,
+    /// "sit" (at the keyboard) or "lounge" (lying on its side along the keyboard's edge)
+    pub pose: String,
     pub opacity: u8,
     pub x: Option<i32>,
     pub y: Option<i32>,
@@ -44,6 +46,7 @@ impl Default for Settings {
             green: false,
             mini: false,
             on_top: true,
+            pose: "sit".into(),
             opacity: 100,
             x: None,
             y: None,
@@ -80,6 +83,9 @@ impl Settings {
             self.coat = "ginger".into();
         }
         self.opacity = self.opacity.clamp(20, 100);
+        if self.pose != "sit" && self.pose != "lounge" {
+            self.pose = "sit".into();
+        }
     }
 
     /// Logical window size

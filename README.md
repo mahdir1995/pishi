@@ -2,7 +2,7 @@
 
 A tiny desktop cat that sits on your screen and types along with you, for macOS and Windows.
 
-<p align="center"><img src="docs/preview.png" width="360"> <img src="docs/preview-tuxedo.png" width="360"></p>
+<p align="center"><img src="docs/preview.png" width="300"> <img src="docs/preview-tuxedo.png" width="300"> <img src="docs/preview-lounge.png" width="300"></p>
 
 ## Features
 
@@ -11,7 +11,8 @@ A tiny desktop cat that sits on your screen and types along with you, for macOS 
 - Every typed character, including Persian letters, pops up from the key and fades away
 - Right paw holds the mouse: it slides when you move yours, the clicked button lights up, and the wheel spins when you scroll
 - Each eye tracks the **real cursor** independently, mapped into the cat's SVG space. Pupils dilate when it's close, get clipped to the eye, glance away now and then, and the head tilts when the cursor suddenly jumps
-- Blinks, daydreams after 25 s, falls asleep after 90 s (Zzz and breathing), and wakes up on input
+- **Two poses** (menu → Pose): *Sitting at the keyboard*, or *Lounging on its side*, with its head resting on one paw, the other paw draped over the edge, and hind legs folded. It lies down one body part at a time, and while lounging it still watches your cursor, taps a paw when you type, twitches at clicks, and breathes slowly. Same cat, same size
+- Blinks, twitches its ears, daydreams after 25 s, falls asleep after 90 s (Zzz and breathing), and wakes up on input
 - Press and hold its head to pat it 😊
 - Arms bend at the elbow with shoulder anticipation and wrist rotation, and every move is spring physics that retargets mid-motion without jumps
 - 13 coats, including **Noir** (a black cat with a light keyboard and orange keys): Ginger, Midnight, Snow, Smoke, Siamese, Tuxedo, Cream, Russian Blue, Cocoa, Calico, Sakura, Mint
