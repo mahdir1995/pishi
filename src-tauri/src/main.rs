@@ -14,7 +14,7 @@ use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Runtime, WebviewWindow, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 
 #[cfg(target_os = "macos")]
 const MOD: &str = "Ctrl+Option";
@@ -72,6 +72,40 @@ fn show_menu(window: WebviewWindow, state: tauri::State<AppState>) {
     }
 }
 
+/// The welcome guide: a normal window (the cat's own window is too small for it).
+fn open_guide(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("guide") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    if let Ok(w) = WebviewWindowBuilder::new(app, "guide", WebviewUrl::App("guide.html".into()))
+        .title("Welcome to Pishi")
+        .inner_size(500.0, 760.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .center()
+        .focused(true)
+        .build()
+    {
+        let _ = w.set_focus();
+    }
+}
+
+#[tauri::command]
+fn guide_done(app: AppHandle) {
+    {
+        let st = app.state::<AppState>();
+        let mut s = st.settings.lock().unwrap();
+        s.onboarded = true;
+        s.save(&st.dir);
+    }
+    if let Some(w) = app.get_webview_window("guide") {
+        let _ = w.close();
+    }
+}
+
 fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result<(Menu<R>, [CheckMenuItem<R>; 8], Vec<(&'static str, CheckMenuItem<R>)>, Vec<(u8, CheckMenuItem<R>)>)> {
     let privacy = CheckMenuItem::with_id(app, "privacy", format!("Privacy mode   {MOD}+P"), true, s.privacy, None::<&str>)?;
     let locked = CheckMenuItem::with_id(app, "locked", format!("Lock (click-through)   {MOD}+L"), true, s.locked, None::<&str>)?;
@@ -98,6 +132,7 @@ fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result
     let op_menu = Submenu::with_id_and_items(app, "opacity", "Opacity", true, &op_refs)?;
 
     let reset = MenuItem::with_id(app, "reset", "Move to corner", true, None::<&str>)?;
+    let guide = MenuItem::with_id(app, "guide", "Welcome guide…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Pishi", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
@@ -105,7 +140,7 @@ fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result
 
     let menu = Menu::with_items(
         app,
-        &[&pose_menu, &coat_menu, &op_menu, &mini, &on_top, &sep1, &eyes, &privacy, &locked, &green, &sep2, &reset, &sep3, &quit],
+        &[&pose_menu, &coat_menu, &op_menu, &mini, &on_top, &sep1, &eyes, &privacy, &locked, &green, &sep2, &reset, &guide, &sep3, &quit],
     )?;
     Ok((menu, [privacy, locked, eyes, green, mini, on_top, sit, lounge], coats, opacity))
 }
@@ -171,6 +206,7 @@ fn on_menu(app: &AppHandle, id: &str) {
             st.settings.lock().unwrap().save(&st.dir);
             app.exit(0);
         }
+        "guide" => open_guide(app),
         "reset" => {
             if let Some(w) = app.get_webview_window("main") {
                 place_default(&w);
@@ -300,9 +336,12 @@ fn dispatcher(app: AppHandle, rx: mpsc::Receiver<InputEvent>) {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![get_init, show_menu])
+        .invoke_handler(tauri::generate_handler![get_init, show_menu, guide_done])
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
         .on_window_event(|window, ev| {
+            if window.label() != "main" {
+                return; // the guide window must not move the cat's saved position
+            }
             let st = window.state::<AppState>();
             match ev {
                 WindowEvent::Moved(p) => {
@@ -382,6 +421,15 @@ fn main() {
             let _ = w.set_visible_on_all_workspaces(s.on_top);
             let _ = w.show();
 
+            // first launch: show what Pishi can do
+            if !s.onboarded {
+                let h = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(900));
+                    let h2 = h.clone();
+                    let _ = h.run_on_main_thread(move || open_guide(&h2));
+                });
+            }
             let (tx, rx) = mpsc::channel();
             input::start(tx);
             let handle = app.handle().clone();

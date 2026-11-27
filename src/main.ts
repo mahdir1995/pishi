@@ -52,7 +52,7 @@ const DAYDREAM_MS = 25_000, SLEEP_MS = 90_000;
 const HEAD_L = { dx: -22, dy: 20, rot: -8 }; // rotation about (150,125)
 const BODY_L = { cx: 194, cy: 127, sx: 62 / 58, sy: 29 / 45 }; // torso ellipse 58x45 -> 62x29
 const SHOULDER_L = [[168, 128], [154, 134]] as const;
-const REST_L = [[174, 173], [121, 151]] as const; // draped over the edge / pillow under the chin
+const REST_L = [[174, 173], [100, 160]] as const; // draped over the edge / out in front of the chin
 const TAIL_SIT = [194, 162, 242, 166, 260, 122, 247, 88, 242, 74, 227, 77, 231, 90, 241, 117, 230, 144, 194, 148];
 const TAIL_LOUNGE = [246, 140, 264, 143, 270, 120, 262, 104, 258, 95, 247, 98, 251, 107, 257, 119, 254, 129, 246, 128];
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -401,7 +401,7 @@ function useMouse(fromTyping = false) {
   clearTimeout(mouseIdleTimer);
   mouseIdleTimer = window.setTimeout(releaseMouse, MOUSE_IDLE_MS);
   // don't steal the paw while it is typing (a stray cursor jiggle mid-word)
-  if (lounging || mode !== "awake" || p.held.size || (!fromTyping && performance.now() - p.lastKey < 260)) return;
+  if (mode !== "awake" || p.held.size || (!fromTyping && performance.now() - p.lastKey < 260)) return;
   if (p.task !== "mouse") {
     p.task = "mouse";
     clearTimeout(p.returnTimer);
@@ -689,25 +689,13 @@ function onKey(id: number, hand: number, down: boolean, ch = "") {
       [x, y] = h ? [118, 182] : [182, 182];
       showBadge(h ? "right paw" : "left paw");
     }
-    if (lounging) {
-      // lying down: the paw only stretches a little toward the key, the body stays put
-      const [rx, ry] = REST_L[h];
-      const f = h === 1 ? 0.12 : 0.22, mx = h === 1 ? 7 : 14, my = h === 1 ? 4 : 9;
-      x = rx + clamp((x - rx) * f, -mx, mx);
-      y = ry + clamp((y - ry) * f, -my, my);
-      p.go(x, y, rand(520, 680), 0.7);
-      p.press.to(1);
-      p.wrist.to(rand(-6, 6));
-      dip.impulse(rand(3, 6));
-      return;
-    }
     x = avoidOther(h, x + rand(-1.2, 1.2));
     // each strike is a little different; long reaches (e.g. off the mouse) are softer
     const reach = Math.hypot(x - p.x.x, y - p.y.x);
     p.go(x, y, rand(780, 1050) * clamp(40 / (reach || 1), 0.45, 1), rand(0.6, 0.7));
     p.press.to(1);
     p.wrist.to(rand(-5, 5));
-    dip.impulse(rand(10, 18)); // small body bob
+    dip.impulse(lounging ? rand(3, 6) : rand(10, 18)); // small body bob (barely, when lying down)
     if (Math.random() < 0.25) tail.impulse(rand(-20, 20));
     updateLean();
   } else {
@@ -724,7 +712,7 @@ function onKey(id: number, hand: number, down: boolean, ch = "") {
     p.returnTimer = window.setTimeout(() => {
       if (p.held.size) return;
       // the right paw goes back to the mouse if it was just using it
-      if (h === 1 && !lounging && performance.now() - lastMouseUse < 1500) {
+      if (h === 1 && performance.now() - lastMouseUse < 1500) {
         p.task = "rest";
         useMouse(true);
       } else returnPaw(h);
@@ -739,19 +727,6 @@ function onButton(b: number, down: boolean) {
   if (b < 2) el.mbtn[b].classList.toggle("on", down);
   useMouse();
   const p = paws[1];
-  if (lounging) {
-    // the paw under the chin twitches toward the mouse
-    if (down) {
-      p.go(REST_L[1][0] - 5, REST_L[1][1] + 1, 700, 0.6);
-      p.press.to(1);
-      p.wrist.impulse(b === 1 ? -50 : 50);
-      tail.impulse(rand(20, 35) * (b === 1 ? -1 : 1));
-    } else {
-      p.press.to(0);
-      returnPaw(1);
-    }
-    return;
-  }
   if (p.task !== "mouse") return;
   if (down) {
     p.press.to(1);

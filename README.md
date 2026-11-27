@@ -11,7 +11,7 @@ A tiny desktop cat that sits on your screen and types along with you, for macOS 
 - Every typed character, including Persian letters, pops up from the key and fades away
 - Right paw holds the mouse: it slides when you move yours, the clicked button lights up, and the wheel spins when you scroll
 - Each eye tracks the **real cursor** independently, mapped into the cat's SVG space. Pupils dilate when it's close, get clipped to the eye, glance away now and then, and the head tilts when the cursor suddenly jumps
-- **Two poses** (menu → Pose): *Sitting at the keyboard*, or *Lounging on its side*, with its head resting on one paw, the other paw draped over the edge, and hind legs folded. It lies down one body part at a time, and while lounging it still watches your cursor, taps a paw when you type, twitches at clicks, and breathes slowly. Same cat, same size
+- **Two poses** (menu → Pose): *Sitting at the keyboard*, or *Lounging on its side*, with its head resting on one paw, the other paw draped over the edge, and hind legs folded. It lies down one body part at a time. While lounging it still watches your cursor, and both front paws still reach the keys and the mouse. It breathes slowly when still. Same cat, same size
 - Blinks, twitches its ears, daydreams after 25 s, falls asleep after 90 s (Zzz and breathing), and wakes up on input
 - Press and hold its head to pat it 😊
 - Arms bend at the elbow with shoulder anticipation and wrist rotation, and every move is spring physics that retargets mid-motion without jumps
@@ -21,6 +21,9 @@ A tiny desktop cat that sits on your screen and types along with you, for macOS 
 - **Privacy mode**: `Ctrl+Alt+P` shows only which paw is used, never which key
 - Drag it anywhere, and right-click it (or use the tray / menu-bar icon) for settings
 - Keystrokes are never stored, logged or sent anywhere, and the app makes no network requests at all
+
+## First launch
+A **welcome guide** window explains the Input Monitoring permission (Mac), how to play with the cat, every option in the menu, and the shortcuts. It is in Persian if your system language is Persian. Open it again any time from the menu → *Welcome guide…*
 
 ## Install
 

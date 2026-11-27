@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Welcome to Pishi</title>
+    <style>
+      :root { color-scheme: light; }
+      html, body { margin: 0; background: #fbf7f1; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif; color: #232733; -webkit-user-select: none; user-select: none; }
+      [dir="rtl"] body { font-family: -apple-system, "SF Arabic", "Segoe UI", Tahoma, sans-serif; }
+      main { padding: 18px 22px 16px; }
+      header { display: flex; gap: 14px; align-items: center; margin-bottom: 10px; }
+      header img { width: 58px; height: 58px; }
+      h1 { margin: 0; font-size: 22px; font-weight: 750; }
+      header p { margin: 2px 0 0; color: #646b7a; font-size: 13px; }
+      section { background: #fff; border: 1px solid #ece4d8; border-radius: 14px; padding: 9px 13px; margin-bottom: 8px; }
+      section.warn { background: #fff7e6; border-color: #f3d9a4; }
+      h2 { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+      ul { margin: 0; padding-inline-start: 18px; }
+      li { margin: 1px 0; color: #444b59; font-size: 13px; }
+      li b { color: #232733; }
+      .keys { display: flex; flex-direction: column; gap: 6px; }
+      .k { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #444b59; }
+      .k span[dir] { display: inline-flex; gap: 3px; min-width: 104px; }
+      kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box; border-radius: 6px;
+        background: linear-gradient(#fff, #eef1f6); border: 1px solid #cdd4e0; border-bottom-width: 3px; font: 600 12px -apple-system, "Segoe UI", sans-serif; color: #2b3345; }
+      .note { color: #7a8190; font-size: 12px; margin: 8px 2px 12px; }
+      button { width: 100%; height: 42px; border: 0; border-radius: 12px; cursor: pointer; background: linear-gradient(180deg, #ffa24c, #f07e2a);
+        color: #fff; font: 700 15px -apple-system, "Segoe UI", Tahoma, sans-serif; box-shadow: 0 6px 16px rgba(240, 126, 42, 0.35); }
+      button:active { transform: translateY(1px); }
+    </style>
+  </head>
+  <body>
+    <main id="app"></main>
+    <script type="module" src="/src/guide.ts"></script>
+  </body>
+</html>

@@ -31,6 +31,8 @@ pub struct Settings {
     pub on_top: bool,
     /// "sit" (at the keyboard) or "lounge" (lying on its side along the keyboard's edge)
     pub pose: String,
+    /// the welcome guide was dismissed
+    pub onboarded: bool,
     pub opacity: u8,
     pub x: Option<i32>,
     pub y: Option<i32>,
@@ -47,6 +49,7 @@ impl Default for Settings {
             mini: false,
             on_top: true,
             pose: "sit".into(),
+            onboarded: false,
             opacity: 100,
             x: None,
             y: None,
