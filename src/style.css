@@ -90,6 +90,10 @@ body.green { background: #00ff00; }
 .lounge.still #body { animation: breathe-lounge 4.4s ease-in-out infinite; }
 @keyframes breathe-lounge { 50% { transform: translateY(-0.8px) scale(1.006, 1.025); } }
 
+/* lying on another window: no keyboard or mouse, just the cat */
+#desk { transition: opacity 0.35s ease; }
+.perched #desk { opacity: 0; }
+
 /* states */
 #closed, #happy, #zzz { display: none; }
 #cat, .lift, #head, #eyes, #body, #tail { transform-box: view-box; }
