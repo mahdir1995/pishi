@@ -33,6 +33,8 @@ pub struct Settings {
     pub pose: String,
     /// the welcome guide was dismissed
     pub onboarded: bool,
+    /// lie on top of the active window automatically
+    pub perch: bool,
     pub opacity: u8,
     pub x: Option<i32>,
     pub y: Option<i32>,
@@ -50,6 +52,7 @@ impl Default for Settings {
             on_top: true,
             pose: "sit".into(),
             onboarded: false,
+            perch: true,
             opacity: 100,
             x: None,
             y: None,

@@ -79,6 +79,7 @@ const el = {
   badge: $<SVGTextElement>("badge"),
   mbtn: [$<SVGPathElement>("mbl"), $<SVGPathElement>("mbr")],
   pops: $<SVGGElement>("pops"),
+  desk: $<SVGGElement>("desk"),
 };
 
 // Write an attribute only when its text actually changed (no redundant SVG invalidation).
@@ -232,6 +233,7 @@ const pose = {
   tail: new Spring(0, 40, 0.9, 0.001),
 };
 let lounging = false;
+let perched = false; // lying on top of another app's window (desk hidden)
 let poseTimers: number[] = [];
 let mouseHeld = 0;
 let lastMouseUse = -1e9;
@@ -401,7 +403,7 @@ function useMouse(fromTyping = false) {
   clearTimeout(mouseIdleTimer);
   mouseIdleTimer = window.setTimeout(releaseMouse, MOUSE_IDLE_MS);
   // don't steal the paw while it is typing (a stray cursor jiggle mid-word)
-  if (mode !== "awake" || p.held.size || (!fromTyping && performance.now() - p.lastKey < 260)) return;
+  if (perched || mode !== "awake" || p.held.size || (!fromTyping && performance.now() - p.lastKey < 260)) return;
   if (p.task !== "mouse") {
     p.task = "mouse";
     clearTimeout(p.returnTimer);
@@ -514,7 +516,32 @@ function screenToSvg(x: number, y: number): [number, number] {
 }
 
 /** Real system cursor (window-local CSS px from Rust) -> SVG space. */
+/** lying on top of the active window (Rust found it and moved the cat there) */
+function setPerched(on: boolean) {
+  if (on === perched) return;
+  perched = on;
+  root.classList.toggle("perched", on);
+  for (const h of [0, 1] as const) paws[h].task = paws[h].task === "mouse" ? "rest" : paws[h].task;
+  setPose(on || settings?.pose === "lounge");
+  if (!on) for (const h of [0, 1] as const) returnPaw(h);
+}
+
+// Clicks pass through the transparent parts of the cat's window (e.g. to the title bar of
+// the window it lies on); only the cat itself takes the mouse.
+let interactive: boolean | null = null;
+let dragging = false;
+function updateInteractive(lx: number, ly: number) {
+  const inside = lx >= 0 && ly >= 0 && lx < window.innerWidth && ly < window.innerHeight;
+  const hitEl = inside ? document.elementFromPoint(lx, ly) : null;
+  const on = dragging || (!!hitEl && hitEl !== root && root.contains(hitEl) && !(perched && el.desk.contains(hitEl)));
+  if (on !== interactive) {
+    interactive = on;
+    invoke("set_interactive", { on }).catch(() => {});
+  }
+}
+
 function onCursor(lx: number, ly: number) {
+  updateInteractive(lx, ly);
   const now = performance.now();
   const p = screenToSvg(lx, ly);
   const prev = cursor;
@@ -645,14 +672,16 @@ const SYMBOL: Record<string, string> = {
 };
 if (!/Mac/i.test(navigator.platform)) Object.assign(SYMBOL, { lalt: "Alt", ralt: "Alt", lctrl: "Ctrl", lmeta: "⊞", rmeta: "⊞" });
 function pop(k: KeyDef, ch: string) {
-  const text = ch.trim() ? ch : SYMBOL[k.name] ?? k.label.toLowerCase();
+  const [x, y] = keyCenter(k);
+  popAt(x, y - 14, ch.trim() ? ch : SYMBOL[k.name] ?? k.label.toLowerCase());
+}
+function popAt(x: number, y: number, text: string) {
   if (!text) return;
   while (el.pops.childElementCount > 14) el.pops.firstElementChild!.remove();
-  const [x, y] = keyCenter(k);
   const t = document.createElementNS(NS, "text");
   t.setAttribute("class", "pop");
   t.setAttribute("x", x.toFixed(1));
-  t.setAttribute("y", (y - 14).toFixed(1));
+  t.setAttribute("y", y.toFixed(1));
   t.textContent = text;
   t.addEventListener("animationend", () => t.remove(), { once: true });
   el.pops.appendChild(t);
@@ -681,6 +710,19 @@ function onKey(id: number, hand: number, down: boolean, ch = "") {
       keyRelease.set(id, window.setTimeout(() => onKey(id, hand, false), 4000));
     }
     let x: number, y: number;
+    if (perched) {
+      // lying on a window: no keyboard here, the paws just tap along on the edge
+      const [rx, ry] = REST_L[h];
+      x = rx + rand(-4, 4) + (h === 0 ? 3 : -3);
+      y = ry + rand(-1, 2);
+      p.go(x, y, rand(560, 720), 0.66);
+      p.press.to(1);
+      p.wrist.to(rand(-7, 7));
+      dip.impulse(rand(2, 5));
+      if (k) popAt(x, y - 16, ch.trim() ? ch : SYMBOL[k.name] ?? k.label.toLowerCase());
+      else showBadge(h ? "right paw" : "left paw");
+      return;
+    }
     if (k) {
       [x, y] = keyCenter(k);
       y += 3.5; // sit slightly low so the lit key peeks out
@@ -712,7 +754,7 @@ function onKey(id: number, hand: number, down: boolean, ch = "") {
     p.returnTimer = window.setTimeout(() => {
       if (p.held.size) return;
       // the right paw goes back to the mouse if it was just using it
-      if (h === 1 && performance.now() - lastMouseUse < 1500) {
+      if (h === 1 && !perched && performance.now() - lastMouseUse < 1500) {
         p.task = "rest";
         useMouse(true);
       } else returnPaw(h);
@@ -727,6 +769,19 @@ function onButton(b: number, down: boolean) {
   if (b < 2) el.mbtn[b].classList.toggle("on", down);
   useMouse();
   const p = paws[1];
+  if (perched) {
+    // no mouse here: the paw by its chin twitches at each click
+    if (down) {
+      p.go(REST_L[1][0] - 4, REST_L[1][1] + 1, 700, 0.6);
+      p.press.to(1);
+      p.wrist.impulse(b === 1 ? -50 : 50);
+      tail.impulse(rand(20, 35) * (b === 1 ? -1 : 1));
+    } else {
+      p.press.to(0);
+      returnPaw(1);
+    }
+    return;
+  }
   if (p.task !== "mouse") return;
   if (down) {
     p.press.to(1);
@@ -767,7 +822,7 @@ function applySettings(s: Settings) {
   root.style.opacity = String(s.opacity / 100);
   document.body.classList.toggle("green", s.green);
   root.classList.toggle("privacy", s.privacy);
-  setPose(s.pose === "lounge");
+  setPose(perched || s.pose === "lounge");
   aimEyes();
 }
 
@@ -788,8 +843,11 @@ headHit.addEventListener("pointerleave", endPet);
 window.addEventListener("pointerup", endPet);
 window.addEventListener("blur", endPet);
 root.addEventListener("pointerdown", (e) => {
-  if (e.button === 0) getCurrentWindow().startDragging().catch(() => {});
+  if (e.button !== 0) return;
+  dragging = true;
+  getCurrentWindow().startDragging().catch(() => {}).finally(() => setTimeout(() => (dragging = false), 300));
 });
+window.addEventListener("pointerup", () => (dragging = false));
 window.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   invoke("show_menu").catch(() => {});
@@ -816,6 +874,7 @@ async function boot() {
     listen<number>("w", (e) => onWheel(e.payload)),
     listen<[number, number]>("c", (e) => onCursor(e.payload[0], e.payload[1])),
     listen<Settings>("s", (e) => applySettings(e.payload)),
+    listen<boolean>("perch", (e) => setPerched(e.payload)),
   ]);
 }
 
@@ -826,6 +885,7 @@ if ((window as any).__TEST__) {
   Object.assign(window as any, {
     __setMode: setMode,
     __setPose: setPose,
+    __setPerched: setPerched,
     __state: () => ({
       mode,
       active: springs.map((x, i) => [i, x.x, x.t, x.v]).filter((a) => a[1] !== a[2] || a[3] !== 0),
