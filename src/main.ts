@@ -23,7 +23,7 @@ import { COATS, type Coat } from "./coats";
 type KeyDef = { name: string; label: string; x: number; row: number; w: number; hand: number };
 type Settings = {
   coat: string; privacy: boolean; locked: boolean; eyes: boolean;
-  green: boolean; mini: boolean; on_top: boolean; opacity: number;
+  green: boolean; mini: boolean; on_top: boolean; opacity: number; pose?: string;
 };
 type Mode = "awake" | "daydream" | "sleep";
 /** What a paw is doing. TRACKING / CURIOUS are eye+head behaviours that coexist with these. */
@@ -45,6 +45,17 @@ const EYE_RX = 14, EYE_RY = 15.5;
 const WRIST_UP = 7; // the forearm meets the paw this far above the paw's centre
 const ARM_LEN = 74; // relaxed arm length: shorter reach -> more elbow bend
 const DAYDREAM_MS = 25_000, SLEEP_MS = 90_000;
+
+// ---------- lounging pose (same artboard, same head/body art — only the posture changes) ----------
+// head slides left & down onto the cat's right front paw, the torso lies on its side along the
+// top edge of the keyboard, hind legs fold at the back, the left front paw drapes over the edge.
+const HEAD_L = { dx: -22, dy: 20, rot: -8 }; // rotation about (150,125)
+const BODY_L = { cx: 194, cy: 127, sx: 62 / 58, sy: 29 / 45 }; // torso ellipse 58x45 -> 62x29
+const SHOULDER_L = [[168, 128], [154, 134]] as const;
+const REST_L = [[174, 173], [121, 151]] as const; // draped over the edge / pillow under the chin
+const TAIL_SIT = [194, 162, 242, 166, 260, 122, 247, 88, 242, 74, 227, 77, 231, 90, 241, 117, 230, 144, 194, 148];
+const TAIL_LOUNGE = [246, 140, 264, 143, 270, 120, 262, 104, 258, 95, 247, 98, 251, 107, 257, 119, 254, 129, 246, 128];
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const MOUSE_IDLE_MS = 3200; // stop holding the mouse after this long without using it
 
 const $ = <T extends Element>(id: string) => document.getElementById(id) as unknown as T;
@@ -56,6 +67,11 @@ const el = {
   pupil: [$<SVGGElement>("pupL"), $<SVGGElement>("pupR")],
   pupilDot: [$<SVGGElement>("pupL").querySelector("circle")!, $<SVGGElement>("pupR").querySelector("circle")!],
   head: $<SVGGElement>("headmove"),
+  headPose: $<SVGGElement>("headpose"),
+  bodyPose: $<SVGGElement>("bodypose"),
+  hind: $<SVGGElement>("hind"),
+  tailPath: $<SVGPathElement>("tail"),
+  zzz: $<SVGGElement>("zzz"),
   body: $<SVGGElement>("body"),
   tail: $<SVGGElement>("tailw"),
   mouse: $<SVGGElement>("mouseg"),
@@ -188,7 +204,7 @@ class Paw {
   go(x: number, y: number, k: number, zeta: number) {
     this.x.tune(k, zeta).to(x);
     this.y.tune(k, zeta).to(y);
-    const [ax, ay] = SHOULDER[this.h];
+    const [ax, ay] = lounging ? SHOULDER_L[this.h] : SHOULDER[this.h];
     const dx = x - ax, dy = y - ay, d = Math.hypot(dx, dy) || 1;
     const lead = clamp((d - 45) * 0.11, 0, 6);
     this.sx.to((dx / d) * lead);
@@ -208,6 +224,15 @@ const headX = new Spring(0, 110, 0.72, 0.02), headY = new Spring(0, 110, 0.72, 0
 const lean = new Spring(0, 150, 0.7, 0.02), dip = new Spring(0, 260, 0.42, 0.02);
 const tail = new Spring(0, 42, 0.3, 0.08); // degrees: loose and swingy
 const mouseX = new Spring(0, 380, 0.82), mouseY = new Spring(0, 380, 0.82);
+// one spring per body part, started in sequence, so the cat settles down naturally
+const pose = {
+  head: new Spring(0, 42, 0.95, 0.001),
+  body: new Spring(0, 42, 0.95, 0.001),
+  legs: new Spring(0, 46, 0.95, 0.001),
+  tail: new Spring(0, 40, 0.9, 0.001),
+};
+let lounging = false;
+let poseTimers: number[] = [];
 let mouseHeld = 0;
 let lastMouseUse = -1e9;
 let mouseIdleTimer = 0;
@@ -219,7 +244,33 @@ function render() {
   // body: lean towards the active reach, dip on keystrokes
   const L = lean.x, D = dip.x;
   setAttr(el.body, "transform", `translate(${f2(L * 0.5)} ${f2(D)}) rotate(${f2(L * 0.3)} 150 195)`);
-  setAttr(el.tail, "transform", `rotate(${f2(tail.x)} 196 155)`);
+  // tail: morph between the sitting and the lounging curve; it swings around its (moving) root
+  const tl = pose.tail.x;
+  if (tl > 0.0005 && tl < 0.9995) {
+    let d = "";
+    for (let i = 0; i < TAIL_SIT.length; i += 2) {
+      const cmd = i === 0 ? "M" : i % 6 === 2 ? " C" : " ";
+      d += `${cmd}${f2(lerp(TAIL_SIT[i], TAIL_LOUNGE[i], tl))} ${f2(lerp(TAIL_SIT[i + 1], TAIL_LOUNGE[i + 1], tl))}`;
+    }
+    setAttr(el.tailPath, "d", d + " Z");
+  } else {
+    const src = tl >= 0.9995 ? TAIL_LOUNGE : TAIL_SIT;
+    setAttr(el.tailPath, "d", `M${src[0]} ${src[1]} C${src.slice(2, 8).join(" ")} C${src.slice(8, 14).join(" ")} C${src.slice(14, 20).join(" ")} Z`);
+  }
+  setAttr(el.tail, "transform", `rotate(${f2(tail.x)} ${f2(lerp(196, 250, tl))} ${f2(lerp(155, 134, tl))})`);
+  // torso: same ellipse, reshaped and moved (stroke stays constant: non-scaling-stroke)
+  const bl = pose.body.x;
+  setAttr(
+    el.bodyPose,
+    "transform",
+    `translate(${f2(lerp(150, BODY_L.cx, bl))} ${f2(lerp(150, BODY_L.cy, bl))}) scale(${f2(lerp(1, BODY_L.sx, bl))} ${f2(lerp(1, BODY_L.sy, bl))}) translate(-150 -150)`,
+  );
+  const ll = pose.legs.x;
+  setAttr(el.hind, "opacity", f2(clamp(ll * 1.6 - 0.3, 0, 1)));
+  setAttr(el.hind, "transform", `translate(${f2((1 - ll) * -26)} ${f2((1 - ll) * -12)})`);
+  const hl = pose.head.x;
+  setAttr(el.headPose, "transform", `translate(${f2(HEAD_L.dx * hl)} ${f2(HEAD_L.dy * hl)}) rotate(${f2(HEAD_L.rot * hl)} 150 125)`);
+  setAttr(el.zzz, "transform", `translate(${f2(-58 * hl)} ${f2(28 * hl)})`);
   setAttr(el.head, "transform", `translate(${f2(headX.x + L * 0.35)} ${f2(headY.x + D * 0.6)}) rotate(${f2(headRot.x)} 150 125)`);
   setAttr(el.mouse, "transform", `translate(${f2(mouseX.x)} ${f2(mouseY.x)})`);
   for (let e = 0; e < 2; e++) {
@@ -249,8 +300,9 @@ function renderArm(h: 0 | 1) {
   const p = paws[h];
   const press = p.press.x;
   const px = p.x.x, py = p.y.x + press * 1.6;
-  const sx = SHOULDER[h][0] + p.sx.x + lean.x * 0.55;
-  const sy = SHOULDER[h][1] + p.sy.x + dip.x * 0.8;
+  const bl = pose.body.x;
+  const sx = lerp(SHOULDER[h][0], SHOULDER_L[h][0], bl) + p.sx.x + lean.x * 0.55;
+  const sy = lerp(SHOULDER[h][1], SHOULDER_L[h][1], bl) + p.sy.x + dip.x * 0.8;
   const wx = px, wy = py - WRIST_UP;
   const dx = wx - sx, dy = wy - sy;
   const d = Math.hypot(dx, dy) || 1;
@@ -325,6 +377,7 @@ function buildKeyboard() {
 // Paw behaviours
 // ======================================================================================
 function restPose(h: 0 | 1): [number, number] {
+  if (lounging) return mode === "sleep" && h === 0 ? [172, 160] : [REST_L[h][0], REST_L[h][1]];
   if (mode === "sleep") return h ? [124, 168] : [176, 168];
   if (mode === "daydream") return h ? [128, 166] : [172, 166];
   return [REST[h][0], REST[h][1]];
@@ -348,7 +401,7 @@ function useMouse(fromTyping = false) {
   clearTimeout(mouseIdleTimer);
   mouseIdleTimer = window.setTimeout(releaseMouse, MOUSE_IDLE_MS);
   // don't steal the paw while it is typing (a stray cursor jiggle mid-word)
-  if (mode !== "awake" || p.held.size || (!fromTyping && performance.now() - p.lastKey < 260)) return;
+  if (lounging || mode !== "awake" || p.held.size || (!fromTyping && performance.now() - p.lastKey < 260)) return;
   if (p.task !== "mouse") {
     p.task = "mouse";
     clearTimeout(p.returnTimer);
@@ -387,6 +440,30 @@ function avoidOther(h: 0 | 1, x: number): number {
 // ======================================================================================
 // Eyes, head, tail
 // ======================================================================================
+/** where an eye currently is (the head moves when the cat lies down) */
+function eyeCentre(e: number): [number, number] {
+  const t = pose.head.x;
+  const a = (HEAD_L.rot * t * Math.PI) / 180;
+  const x = EYE[e][0] - 150, y = EYE[e][1] - 125;
+  return [150 + x * Math.cos(a) - y * Math.sin(a) + HEAD_L.dx * t, 125 + x * Math.sin(a) + y * Math.cos(a) + HEAD_L.dy * t];
+}
+
+/** Sit up / lie down, one body part after another (head leads, tail settles last). */
+function setPose(lounge: boolean) {
+  if (lounge === lounging) return;
+  lounging = lounge;
+  root.classList.toggle("lounge", lounge);
+  poseTimers.forEach(clearTimeout);
+  const at = (ms: number, f: () => void) => poseTimers.push(window.setTimeout(f, ms));
+  const v = lounge ? 1 : 0;
+  if (paws[1].task === "mouse") paws[1].task = "rest";
+  const order = lounge
+    ? [[0, () => pose.head.to(v)], [140, () => pose.body.to(v)], [240, () => returnPaw(1)], [340, () => pose.legs.to(v)], [460, () => returnPaw(0)], [560, () => pose.tail.to(v)]]
+    : [[0, () => pose.tail.to(v)], [100, () => pose.legs.to(v)], [160, () => returnPaw(0)], [240, () => pose.body.to(v)], [320, () => returnPaw(1)], [380, () => pose.head.to(v)]];
+  for (const [ms, f] of order as [number, () => void][]) at(ms, f);
+  at(1400, aimEyes);
+}
+
 function aimEyes() {
   const target = lookAway ?? cursor;
   const track = !!(settings?.eyes && mode === "awake" && target);
@@ -399,7 +476,8 @@ function aimEyes() {
       pupY[e].to(0);
       continue;
     }
-    const vx = target[0] - EYE[e][0], vy = target[1] - EYE[e][1];
+    const [ex, ey] = eyeCentre(e);
+    const vx = target[0] - ex, vy = target[1] - ey;
     const d = Math.hypot(vx, vy) || 1;
     const m = Math.min(1, d / 55); // proportional when close, pinned to the rim when far
     // normalised direction * semi-axes keeps the pupil inside the eye ellipse
@@ -494,6 +572,15 @@ function tailLoop() {
   setTimeout(tailLoop, rand(8000, 16000));
 }
 
+function earLoop() {
+  if (mode !== "sleep") {
+    const cls = Math.random() < 0.5 ? "twitchL" : "twitchR";
+    root.classList.add(cls);
+    setTimeout(() => root.classList.remove(cls), 240);
+  }
+  setTimeout(earLoop, rand(4000, 11000));
+}
+
 function blinkLoop() {
   if (mode !== "sleep" && !root.classList.contains("pet")) {
     root.classList.add("blink");
@@ -523,8 +610,12 @@ function setMode(m: Mode) {
   aimEyes();
 }
 
+let stillTimer = 0;
 function activity() {
   lastActivity = performance.now();
+  root.classList.remove("still");
+  clearTimeout(stillTimer);
+  stillTimer = window.setTimeout(() => root.classList.add("still"), 5000);
   if (mode !== "awake") setMode("awake");
   if (!idleTimer) idleTimer = window.setTimeout(checkIdle, DAYDREAM_MS);
 }
@@ -598,6 +689,18 @@ function onKey(id: number, hand: number, down: boolean, ch = "") {
       [x, y] = h ? [118, 182] : [182, 182];
       showBadge(h ? "right paw" : "left paw");
     }
+    if (lounging) {
+      // lying down: the paw only stretches a little toward the key, the body stays put
+      const [rx, ry] = REST_L[h];
+      const f = h === 1 ? 0.12 : 0.22, mx = h === 1 ? 7 : 14, my = h === 1 ? 4 : 9;
+      x = rx + clamp((x - rx) * f, -mx, mx);
+      y = ry + clamp((y - ry) * f, -my, my);
+      p.go(x, y, rand(520, 680), 0.7);
+      p.press.to(1);
+      p.wrist.to(rand(-6, 6));
+      dip.impulse(rand(3, 6));
+      return;
+    }
     x = avoidOther(h, x + rand(-1.2, 1.2));
     // each strike is a little different; long reaches (e.g. off the mouse) are softer
     const reach = Math.hypot(x - p.x.x, y - p.y.x);
@@ -621,7 +724,7 @@ function onKey(id: number, hand: number, down: boolean, ch = "") {
     p.returnTimer = window.setTimeout(() => {
       if (p.held.size) return;
       // the right paw goes back to the mouse if it was just using it
-      if (h === 1 && performance.now() - lastMouseUse < 1500) {
+      if (h === 1 && !lounging && performance.now() - lastMouseUse < 1500) {
         p.task = "rest";
         useMouse(true);
       } else returnPaw(h);
@@ -636,6 +739,19 @@ function onButton(b: number, down: boolean) {
   if (b < 2) el.mbtn[b].classList.toggle("on", down);
   useMouse();
   const p = paws[1];
+  if (lounging) {
+    // the paw under the chin twitches toward the mouse
+    if (down) {
+      p.go(REST_L[1][0] - 5, REST_L[1][1] + 1, 700, 0.6);
+      p.press.to(1);
+      p.wrist.impulse(b === 1 ? -50 : 50);
+      tail.impulse(rand(20, 35) * (b === 1 ? -1 : 1));
+    } else {
+      p.press.to(0);
+      returnPaw(1);
+    }
+    return;
+  }
   if (p.task !== "mouse") return;
   if (down) {
     p.press.to(1);
@@ -676,6 +792,7 @@ function applySettings(s: Settings) {
   root.style.opacity = String(s.opacity / 100);
   document.body.classList.toggle("green", s.green);
   root.classList.toggle("privacy", s.privacy);
+  setPose(s.pose === "lounge");
   aimEyes();
 }
 
@@ -715,6 +832,7 @@ async function boot() {
   render();
   activity();
   blinkLoop();
+  setTimeout(earLoop, 3000);
   setTimeout(tailLoop, 4000);
   setTimeout(lookAwayLoop, 9000);
   await Promise.all([
@@ -732,6 +850,7 @@ boot();
 if ((window as any).__TEST__) {
   Object.assign(window as any, {
     __setMode: setMode,
+    __setPose: setPose,
     __state: () => ({
       mode,
       active: springs.map((x, i) => [i, x.x, x.t, x.v]).filter((a) => a[1] !== a[2] || a[3] !== 0),
