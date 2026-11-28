@@ -11,11 +11,12 @@ A tiny desktop cat that sits on your screen and types along with you, for macOS 
 - Every typed character, including Persian letters, pops up from the key and fades away
 - Right paw holds the mouse: it slides when you move yours, the clicked button lights up, and the wheel spins when you scroll
 - Each eye tracks the **real cursor** independently, mapped into the cat's SVG space. Pupils dilate when it's close, get clipped to the eye, glance away now and then, and the head tilts when the cursor suddenly jumps
-- **Lies on your active window** (on by default, menu → Pose → *Lie on the active window*):
-  - It finds the window you're using and lounges on top of it with its paws over the title bar. The keyboard and mouse are hidden, and its paws tap along as you type
-  - It rides along when you move the window and hops over when you switch windows
-  - If you maximise the window (no room above it) or close it, the cat walks back to its spot. Drag the cat away by hand and it leaves that window alone
+- **Lies on a window when you drop it there** (on by default, menu → Pose → *Lie on a window when dropped on its top edge*):
+  - Drag the cat and let go near the top edge of a window: it lies down right there with its paws over the edge, the keyboard and mouse are hidden, and its paws tap along as you type
+  - It rides along when you move that window. Pick it up again and it sits back up; if the window closes, is minimised or maximised, it sits up where it is
   - Clicks pass through everywhere except the cat itself, so the title bar under it still works
+- **Feels the cold**: when [Snowdesk](https://github.com/mahdir1995/snowdesk) is snowing, snow settles on its head and its cheeks turn blue; asleep, it shivers now and then
+- **Updates itself**: menu → *Check for updates…* (it also checks by itself). The new version is downloaded, installed and reopened, with no need to uninstall first. Because the macOS build is ad-hoc signed, re-enable Pishi in Input Monitoring after an update
 - **Two poses** (menu → Pose): *Sitting at the keyboard*, or *Lounging on its side*, with its head resting on one paw, the other paw draped over the edge, and hind legs folded. It lies down one body part at a time. While lounging it still watches your cursor, and both front paws still reach the keys and the mouse. It breathes slowly when still. Same cat, same size
 - **Gets tired when you type a lot** (on by default, menu → *Gets tired when typing a lot*):
   - After **10** keys in a row it lifts its paw higher and brings it down hard: the keyboard jolts and little thump lines fly

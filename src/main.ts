@@ -14,6 +14,8 @@ import { COATS, type Coat } from "./coats";
  *   body   : lean towards the reaching paw, small dip on each keystroke
  *   tail   : loose, swingy spring kicked by clicks / bursts / occasional idle swish
  *   mouse  : the cat's mouse slides with the real cursor's velocity
+ *   cold   : when Snowdesk (the snow app) is snowing on it, snow settles on its head, and
+ *            asleep it shivers now and then
  *   fatigue: a long typing streak tires the cat out (10 keys: lifts its paw high and thumps,
  *            20: tired face and even harder thumps, 30+: lies down, types slowly, misses keys)
  * CSS keeps the simple independent effects: key press, blinking, typed-character pops,
@@ -252,6 +254,10 @@ const lidTilt = new Spring(0, 70, 0.85, 0.02); // outer corners droop (deg)
 const droop = new Spring(0, 60, 0.8, 0.02); // the head sinks a little
 const deskY = new Spring(0, 900, 0.3, 0.02); // the keyboard jolts under a heavy thump
 let tiredStage = 0; // 0 fresh | 1 working hard | 2 tired | 3 exhausted, lying down
+// cold (snowing on it)
+const shiver = new Spring(0, 2600, 0.06, 0.02); // fast, barely damped: a shiver
+let cold = false;
+let shiverTimer = 0;
 
 // ======================================================================================
 // Rendering (called once per animation frame)
@@ -259,7 +265,8 @@ let tiredStage = 0; // 0 fresh | 1 working hard | 2 tired | 3 exhausted, lying d
 function render() {
   // body: lean towards the active reach, dip on keystrokes
   const L = lean.x, D = dip.x;
-  setAttr(el.body, "transform", `translate(${f2(L * 0.5)} ${f2(D)}) rotate(${f2(L * 0.3)} 150 195)`);
+  const sh = shiver.x;
+  setAttr(el.body, "transform", `translate(${f2(L * 0.5 + sh)} ${f2(D)}) rotate(${f2(L * 0.3)} 150 195)`);
   // tail: morph between the sitting and the lounging curve; it swings around its (moving) root
   const tl = pose.tail.x;
   if (tl > 0.0005 && tl < 0.9995) {
@@ -287,7 +294,7 @@ function render() {
   const hl = pose.head.x;
   setAttr(el.headPose, "transform", `translate(${f2(HEAD_L.dx * hl)} ${f2(HEAD_L.dy * hl)}) rotate(${f2(HEAD_L.rot * hl)} 150 125)`);
   setAttr(el.zzz, "transform", `translate(${f2(-58 * hl)} ${f2(28 * hl)})`);
-  setAttr(el.head, "transform", `translate(${f2(headX.x + L * 0.35)} ${f2(headY.x + D * 0.6 + droop.x)}) rotate(${f2(headRot.x)} 150 125)`);
+  setAttr(el.head, "transform", `translate(${f2(headX.x + L * 0.35 + sh * 1.3)} ${f2(headY.x + D * 0.6 + droop.x)}) rotate(${f2(headRot.x + sh * 0.4)} 150 125)`);
   const ld = lid.x, lt = lidTilt.x;
   setAttr(el.lid[0], "transform", `translate(0 ${f2(ld)}) rotate(${f2(-lt)} 124 62)`);
   setAttr(el.lid[1], "transform", `translate(0 ${f2(ld)}) rotate(${f2(lt)} 176 62)`);
@@ -319,7 +326,7 @@ function render() {
 function renderArm(h: 0 | 1) {
   const p = paws[h];
   const press = p.press.x;
-  const px = p.x.x, py = p.y.x + press * 1.6;
+  const px = p.x.x + shiver.x * 0.6, py = p.y.x + press * 1.6;
   const bl = pose.body.x;
   const sx = lerp(SHOULDER[h][0], SHOULDER_L[h][0], bl) + p.sx.x + lean.x * 0.55;
   const sy = lerp(SHOULDER[h][1], SHOULDER_L[h][1], bl) + p.sy.x + dip.x * 0.8;
@@ -711,6 +718,27 @@ function popAt(x: number, y: number, text: string, cls = "pop") {
 }
 
 // ======================================================================================
+// Cold: Snowdesk is snowing on the cat
+// ======================================================================================
+function setCold(on: boolean) {
+  cold = on;
+  root.classList.toggle("cold", on);
+  clearTimeout(shiverTimer);
+  if (on) shiverLoop();
+}
+
+/** asleep in the snow: a shiver every few seconds (a burst of little kicks) */
+function shiverLoop() {
+  if (!cold) return;
+  if (mode === "sleep") {
+    for (let i = 0; i < 7; i++) setTimeout(() => shiver.impulse((i % 2 ? -1 : 1) * rand(38, 52)), i * 75);
+    root.classList.add("brr");
+    setTimeout(() => root.classList.remove("brr"), 700);
+  }
+  shiverTimer = window.setTimeout(shiverLoop, mode === "sleep" ? rand(2200, 4200) : 3000);
+}
+
+// ======================================================================================
 // Fatigue: a long typing streak wears the cat out
 // ======================================================================================
 const TIRED_AT = [10, 20, 31]; // keys in a row for stage 1 / 2 / 3
@@ -1045,6 +1073,7 @@ async function boot() {
     listen<[number, number]>("c", (e) => onCursor(e.payload[0], e.payload[1])),
     listen<Settings>("s", (e) => applySettings(e.payload)),
     listen<boolean>("perch", (e) => setPerched(e.payload)),
+    listen<boolean>("cold", (e) => setCold(e.payload)),
   ]);
 }
 
@@ -1056,6 +1085,7 @@ if ((window as any).__TEST__) {
     __setMode: setMode,
     __setPose: setPose,
     __setPerched: setPerched,
+    __setCold: setCold,
     __state: () => ({
       mode,
       streak,

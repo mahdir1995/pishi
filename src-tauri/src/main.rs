@@ -4,6 +4,7 @@ mod input;
 mod keymap;
 mod perch;
 mod settings;
+mod updater;
 mod winlist;
 
 use input::InputEvent;
@@ -45,6 +46,7 @@ struct Handles {
     lounge: CheckMenuItem<Wry>,
     coats: Vec<(&'static str, CheckMenuItem<Wry>)>,
     opacity: Vec<(u8, CheckMenuItem<Wry>)>,
+    update: MenuItem<Wry>,
 }
 
 struct AppState {
@@ -56,16 +58,25 @@ struct AppState {
     geo: Geo,
     menu: Mutex<Option<Handles>>,
     perch: Mutex<PerchState>,
+    /// left mouse button held (a drag of the cat is still going on)
+    mouse_down: AtomicBool,
+    /// a newer release found on GitHub
+    update: Mutex<Option<updater::Found>>,
+    updating: AtomicBool,
 }
 
-/// Lying on another app's window.
+const REPO: &str = "mahdir1995/pishi";
+
+/// Lying on another app's window (after being dropped near its top edge).
 #[derive(Default)]
 struct PerchState {
     perched: bool,
     /// window we are lying on
     on: u64,
-    /// the user dragged the cat off this window: leave it alone until another window is active
-    suspended: u64,
+    /// where along that window's top edge it lies (cat x - window x, physical px)
+    off_x: f64,
+    /// the user moved the cat by hand: check where it was dropped once the drag ends
+    drop_at: Option<Instant>,
     /// when we last moved the cat window ourselves (Moved events right after are ours)
     moved_at: Option<Instant>,
 }
@@ -123,7 +134,8 @@ fn guide_done(app: AppHandle) {
     }
 }
 
-fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result<(Menu<R>, [CheckMenuItem<R>; 10], Vec<(&'static str, CheckMenuItem<R>)>, Vec<(u8, CheckMenuItem<R>)>)> {
+#[allow(clippy::type_complexity)]
+fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result<(Menu<R>, [CheckMenuItem<R>; 10], Vec<(&'static str, CheckMenuItem<R>)>, Vec<(u8, CheckMenuItem<R>)>, MenuItem<R>)> {
     let privacy = CheckMenuItem::with_id(app, "privacy", format!("Privacy mode   {MOD}+P"), true, s.privacy, None::<&str>)?;
     let locked = CheckMenuItem::with_id(app, "locked", format!("Lock (click-through)   {MOD}+L"), true, s.locked, None::<&str>)?;
     let eyes = CheckMenuItem::with_id(app, "eyes", "Eyes follow mouse", true, s.eyes, None::<&str>)?;
@@ -133,7 +145,7 @@ fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result
     let on_top = CheckMenuItem::with_id(app, "on_top", "Always on top", true, s.on_top, None::<&str>)?;
     let sit = CheckMenuItem::with_id(app, "pose:sit", "Sitting at the keyboard", true, s.pose == "sit", None::<&str>)?;
     let lounge = CheckMenuItem::with_id(app, "pose:lounge", "Lounging on its side", true, s.pose == "lounge", None::<&str>)?;
-    let perch = CheckMenuItem::with_id(app, "perch", "Lie on the active window", true, s.perch, None::<&str>)?;
+    let perch = CheckMenuItem::with_id(app, "perch", "Lie on a window when dropped on its top edge", true, s.perch, None::<&str>)?;
     let pose_menu = Submenu::with_id_and_items(app, "pose", "Pose", true, &[&sit, &lounge, &perch])?;
 
     let coats: Vec<(&'static str, CheckMenuItem<R>)> = COATS
@@ -152,6 +164,7 @@ fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result
 
     let reset = MenuItem::with_id(app, "reset", "Move to corner", true, None::<&str>)?;
     let guide = MenuItem::with_id(app, "guide", "Welcome guide…", true, None::<&str>)?;
+    let update = MenuItem::with_id(app, "update", "Check for updates…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Pishi", true, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
@@ -159,9 +172,9 @@ fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result
 
     let menu = Menu::with_items(
         app,
-        &[&pose_menu, &coat_menu, &op_menu, &mini, &on_top, &sep1, &eyes, &tired, &privacy, &locked, &green, &sep2, &reset, &guide, &sep3, &quit],
+        &[&pose_menu, &coat_menu, &op_menu, &mini, &on_top, &sep1, &eyes, &tired, &privacy, &locked, &green, &sep2, &reset, &guide, &update, &sep3, &quit],
     )?;
-    Ok((menu, [privacy, locked, eyes, green, mini, on_top, sit, lounge, perch, tired], coats, opacity))
+    Ok((menu, [privacy, locked, eyes, green, mini, on_top, sit, lounge, perch, tired], coats, opacity, update))
 }
 
 fn sync_menu(h: &Handles, s: &Settings) {
@@ -242,6 +255,10 @@ fn on_menu(app: &AppHandle, id: &str) {
         "pose:sit" => update(app, |s| s.pose = "sit".into()),
         "pose:lounge" => update(app, |s| s.pose = "lounge".into()),
         "perch" => update(app, |s| s.perch = !s.perch),
+        "update" => {
+            let app = app.clone();
+            std::thread::spawn(move || update_clicked(&app));
+        }
         "tired" => update(app, |s| s.tired = !s.tired),
         _ => {
             if let Some(c) = id.strip_prefix("coat:") {
@@ -316,6 +333,9 @@ fn dispatcher(app: AppHandle, rx: mpsc::Receiver<InputEvent>) {
                 }
             }
             Ok(InputEvent::Button { button, down }) => {
+                if button == 0 {
+                    st.mouse_down.store(down, Relaxed);
+                }
                 let _ = app.emit("b", (button, down as u8));
             }
             Ok(InputEvent::Scroll { dir }) => {
@@ -365,46 +385,57 @@ fn perch_loop(app: AppHandle) {
     let mut goal: Option<(f64, f64)> = None;
     let mut hop: Option<((f64, f64), (f64, f64), Instant, f64)> = None; // from, to, start, seconds
     let mut tick = 0u64;
+    let mut last_cold = false;
     loop {
         std::thread::sleep(Duration::from_millis(16));
         tick += 1;
-        if tick % 6 == 0 {
-            let (enabled, home) = {
-                let s = st.settings.lock().unwrap();
-                (s.perch && !s.locked, (s.x, s.y))
-            };
-            let front = if enabled { find_perch(&app, &win) } else { None };
-            let mut pc = st.perch.lock().unwrap();
-            // after a manual drag, leave that window alone until another one becomes active
-            if let Some((_, _, id)) = front {
-                if id != pc.suspended {
-                    pc.suspended = 0;
-                }
+        if tick % 180 == 1 {
+            // Snowdesk running and snowing on the cat? (it shivers when asleep)
+            let cold = snowing_here(&app);
+            if cold != last_cold {
+                last_cold = cold;
+                let _ = app.emit("cold", cold);
             }
-            let found = front.filter(|(_, _, id)| *id != pc.suspended);
-            match found {
-                Some((x, y, id)) => {
-                    if !pc.perched {
+        }
+        if tick % 6 == 0 {
+            let enabled = {
+                let s = st.settings.lock().unwrap();
+                s.perch && !s.locked
+            };
+            let mut pc = st.perch.lock().unwrap();
+            if !enabled && pc.perched {
+                pc.perched = false;
+                let _ = app.emit("perch", false);
+                goal = None;
+            }
+            // dropped by hand (drag over, button released): near a window's top edge -> lie on it
+            let drag_over = pc.drop_at.map_or(false, |t| t.elapsed() > Duration::from_millis(250)) && !st.mouse_down.load(Relaxed);
+            if drag_over {
+                pc.drop_at = None;
+                if enabled && !pc.perched {
+                    if let Some((id, off_x)) = find_drop(&app, &win) {
                         pc.perched = true;
+                        pc.on = id;
+                        pc.off_x = off_x;
                         let _ = app.emit("perch", true);
                     }
-                    pc.on = id;
-                    goal = Some((x, y));
                 }
-                None if pc.perched => {
-                    // window closed / minimised / maximised / setting off: walk back home
-                    pc.perched = false;
-                    let _ = app.emit("perch", false);
-                    goal = match home {
-                        (Some(x), Some(y)) => Some((x as f64, y as f64)),
-                        _ => None,
-                    };
+            }
+            if pc.perched {
+                match perch_spot(&app, &win, pc.on, pc.off_x) {
+                    Some((x, y)) => goal = Some((x, y)),
+                    None => {
+                        // the window closed / was minimised or maximised: just sit up where it is
+                        pc.perched = false;
+                        let _ = app.emit("perch", false);
+                        goal = None;
+                    }
                 }
-                None => {}
             }
         }
         let Some(g) = goal else {
             cur = None;
+            hop = None;
             continue;
         };
         let c = match cur {
@@ -439,29 +470,132 @@ fn perch_loop(app: AppHandle) {
             let _ = win.set_position(PhysicalPosition::new(rounded.0 as i32, rounded.1 as i32));
         }
         cur = Some(next);
-        if !st.perch.lock().unwrap().perched && d <= 0.6 && hop.is_none() {
-            goal = None; // arrived home
-        }
     }
 }
 
-/// The frontmost suitable app window -> (cat x, cat y, window id), physical px.
-fn find_perch(app: &AppHandle, win: &WebviewWindow) -> Option<(f64, f64, u64)> {
-    let scale = win.scale_factor().ok()?;
-    let size = win.outer_size().ok()?;
-    let front = winlist::windows().into_iter().find(|w| w.w >= 160.0 && w.h >= 100.0)?;
+/// App windows (front to back) in physical px, with the monitor each one's top edge is on.
+fn windows_px(app: &AppHandle, win: &WebviewWindow) -> Vec<(u64, perch::R, perch::R)> {
+    let Ok(scale) = win.scale_factor() else { return Vec::new() };
+    let Ok(monitors) = app.available_monitors() else { return Vec::new() };
     // macOS reports points, Windows physical pixels
     let k = if cfg!(target_os = "macos") { scale } else { 1.0 };
-    let r = perch::R { x: front.x * k, y: front.y * k, w: front.w * k, h: front.h * k };
-    let monitors = app.available_monitors().ok()?;
-    let cx = r.x + r.w / 2.0;
-    let m = monitors.iter().find(|m| {
-        let (p, s) = (m.position(), m.size());
-        cx >= p.x as f64 && cx < p.x as f64 + s.width as f64 && r.y >= p.y as f64 && r.y < p.y as f64 + s.height as f64
-    })?;
-    let screen = perch::R { x: m.position().x as f64, y: m.position().y as f64, w: m.size().width as f64, h: m.size().height as f64 };
-    let (x, y) = perch::target(r, size.width as f64, size.height as f64, screen)?;
-    Some((x, y, front.id))
+    winlist::windows()
+        .into_iter()
+        .filter_map(|w| {
+            let r = perch::R { x: w.x * k, y: w.y * k, w: w.w * k, h: w.h * k };
+            let cx = r.x + r.w / 2.0;
+            let m = monitors.iter().find(|m| {
+                let (p, s) = (m.position(), m.size());
+                cx >= p.x as f64 && cx < p.x as f64 + s.width as f64 && r.y >= p.y as f64 && r.y < p.y as f64 + s.height as f64
+            })?;
+            let screen = perch::R { x: m.position().x as f64, y: m.position().y as f64, w: m.size().width as f64, h: m.size().height as f64 };
+            // a window covering the whole screen (maximised, or an overlay like Snowdesk) has no top edge to lie on
+            if r.y <= screen.y + 2.0 && r.h >= screen.h - 2.0 {
+                return None;
+            }
+            Some((w.id, r, screen))
+        })
+        .collect()
+}
+
+/// The cat was just dropped: is it near the top edge of a window? -> (window id, x offset)
+fn find_drop(app: &AppHandle, win: &WebviewWindow) -> Option<(u64, f64)> {
+    let pos = win.outer_position().ok()?;
+    let size = win.outer_size().ok()?;
+    let scale = win.scale_factor().ok()?;
+    let cat = perch::R { x: pos.x as f64, y: pos.y as f64, w: size.width as f64, h: size.height as f64 };
+    let wins = windows_px(app, win);
+    let rects: Vec<perch::R> = wins.iter().map(|w| w.1).collect();
+    let i = perch::dropped_on(cat, &rects, 70.0 * scale)?;
+    let (id, r, screen) = wins[i];
+    // only if there is room above it
+    perch::at(r, cat.w, cat.h, screen, Some(cat.x - r.x))?;
+    Some((id, cat.x - r.x))
+}
+
+/// Where the cat lies on window `id` now (it moves with the window), physical px.
+fn perch_spot(app: &AppHandle, win: &WebviewWindow, id: u64, off_x: f64) -> Option<(f64, f64)> {
+    let size = win.outer_size().ok()?;
+    let (_, r, screen) = windows_px(app, win).into_iter().find(|w| w.0 == id)?;
+    perch::at(r, size.width as f64, size.height as f64, screen, Some(off_x))
+}
+
+/// Snowdesk (the snow app) writes a small status file while it runs.
+fn snowing_here(app: &AppHandle) -> bool {
+    let Ok(dir) = app.path().app_config_dir() else { return false };
+    let Some(parent) = dir.parent() else { return false };
+    let Ok(text) = std::fs::read_to_string(parent.join("com.mahdi.snowdesk").join("status.json")) else { return false };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return false };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let fresh = v["t"].as_u64().map_or(false, |t| now.saturating_sub(t) <= 15);
+    fresh && v["snowing"].as_bool() == Some(true)
+}
+
+// ------------------------------------------------------------------ updates
+fn update_text(app: &AppHandle, text: &str) {
+    if let Some(h) = app.state::<AppState>().menu.lock().unwrap().as_ref() {
+        let _ = h.update.set_text(text);
+    }
+}
+
+fn found_update(app: &AppHandle, f: updater::Found) {
+    let st = app.state::<AppState>();
+    update_text(app, &format!("Install update {} (restarts Pishi)", f.version));
+    if let Some(t) = app.tray_by_id("tray") {
+        let _ = t.set_tooltip(Some(format!("Pishi · update {} available", f.version)));
+    }
+    *st.update.lock().unwrap() = Some(f);
+}
+
+/// Checks GitHub shortly after launch and then every 6 hours.
+fn update_loop(app: AppHandle) {
+    std::thread::sleep(Duration::from_secs(10));
+    loop {
+        if let Ok(Some(f)) = updater::check(REPO, env!("CARGO_PKG_VERSION")) {
+            found_update(&app, f);
+        }
+        std::thread::sleep(Duration::from_secs(6 * 3600));
+    }
+}
+
+fn update_clicked(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    if st.updating.swap(true, Relaxed) {
+        return;
+    }
+    let pending = st.update.lock().unwrap().clone();
+    let found = match pending {
+        Some(f) => Some(f),
+        None => {
+            update_text(app, "Checking for updates…");
+            match updater::check(REPO, env!("CARGO_PKG_VERSION")) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("pishi: update check failed: {e}");
+                    update_text(app, "Couldn't check for updates (try again later)");
+                    st.updating.store(false, Relaxed);
+                    return;
+                }
+            }
+        }
+    };
+    let Some(f) = found else {
+        update_text(app, &format!("Up to date (v{}) · check again", env!("CARGO_PKG_VERSION")));
+        st.updating.store(false, Relaxed);
+        return;
+    };
+    found_update(app, f.clone());
+    update_text(app, &format!("Updating to {}…", f.version));
+    st.settings.lock().unwrap().save(&st.dir);
+    match updater::install(&f, "pishi") {
+        Ok(()) => app.exit(0),
+        Err(e) => {
+            eprintln!("pishi: update failed: {e}");
+            update_text(app, &format!("Update failed · download {} from the website", f.version));
+            updater::open_url(&f.page);
+            st.updating.store(false, Relaxed);
+        }
+    }
 }
 
 /// The cat window lets clicks through everywhere except on the cat itself.
@@ -491,11 +625,11 @@ fn main() {
                     {
                         let mut pc = st.perch.lock().unwrap();
                         if pc.perched {
-                            // dragged off the window by hand: stay where it's put
+                            // picked up off the window: sit up (it may be dropped on another one)
                             pc.perched = false;
-                            pc.suspended = pc.on;
                             let _ = window.emit("perch", false);
                         }
+                        pc.drop_at = Some(Instant::now());
                     }
                     let mut s = st.settings.lock().unwrap();
                     s.x = Some(p.x);
@@ -518,7 +652,7 @@ fn main() {
 
             let dir = app.path().app_config_dir()?;
             let s = Settings::load(&dir);
-            let (menu, [privacy, locked, eyes, green, mini, on_top, sit, lounge, perch, tired], coats, opacity) = build_menu(app, &s)?;
+            let (menu, [privacy, locked, eyes, green, mini, on_top, sit, lounge, perch, tired], coats, opacity, update) = build_menu(app, &s)?;
 
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().cloned().expect("icon"))
@@ -541,7 +675,10 @@ fn main() {
                     scale_milli: AtomicU32::new(1000),
                 },
                 perch: Mutex::new(PerchState::default()),
-                menu: Mutex::new(Some(Handles { menu, privacy, locked, eyes, green, mini, on_top, sit, lounge, perch, tired, coats, opacity })),
+                menu: Mutex::new(Some(Handles { menu, privacy, locked, eyes, green, mini, on_top, sit, lounge, perch, tired, coats, opacity, update })),
+                mouse_down: AtomicBool::new(false),
+                update: Mutex::new(None),
+                updating: AtomicBool::new(false),
             });
 
             let w = app.get_webview_window("main").expect("main window");
@@ -583,6 +720,8 @@ fn main() {
             }
             let h = app.handle().clone();
             std::thread::Builder::new().name("pishi-perch".into()).spawn(move || perch_loop(h))?;
+            let h = app.handle().clone();
+            std::thread::Builder::new().name("pishi-update".into()).spawn(move || update_loop(h))?;
             let (tx, rx) = mpsc::channel();
             input::start(tx);
             let handle = app.handle().clone();

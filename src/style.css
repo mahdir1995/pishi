@@ -123,6 +123,14 @@ body.green { background: #00ff00; }
   100% { opacity: 0; transform: translateY(14px) rotate(14deg) scale(0.8); }
 }
 
+/* cold: snow on its head, rosy-blue cheeks; asleep it shivers (springs) and its ears fold */
+#snowcap { display: none; fill: #fff; stroke: var(--outline); stroke-width: 1.4; stroke-linejoin: round; }
+.cold #snowcap { display: inline; animation: capin 1.2s ease-out; }
+@keyframes capin { from { opacity: 0; transform: translateY(-4px); } }
+.cold .blush { fill: #8fb8ff; opacity: 0.5; }
+.cold.brr #earL { transform: rotate(-10deg); }
+.cold.brr #earR { transform: rotate(10deg); }
+
 /* states */
 #closed, #happy, #zzz { display: none; }
 #cat, .lift, #head, #eyes, #body, #tail { transform-box: view-box; }
