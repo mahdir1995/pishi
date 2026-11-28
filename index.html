@@ -82,6 +82,7 @@
       <path id="armR" class="arm" d="" />
       <g id="pawL"><path class="paw ol" d="M-12 -2 C-12.5 -9 -6 -11.5 0 -11.5 C6 -11.5 12.5 -9 12 -2 C12 3 11.6 6.8 10.2 8.4 C9.2 10.9 6.2 11.2 5.5 9.4 C5 11.6 0.7 11.7 0 9.8 C-0.7 11.7 -5 11.6 -5.5 9.4 C-6.2 11.2 -9.2 10.9 -10.2 8.4 C-11.6 6.8 -12 3 -12 -2 Z" /><ellipse class="pawhl" cx="-3" cy="-5" rx="6" ry="3" /><path class="toe" d="M-5.5 9.3 Q-5.6 7.2 -5 5.6 M0 9.7 L0 5.9 M5.5 9.3 Q5.6 7.2 5 5.6" /></g>
       <g id="pawR"><path class="paw ol" d="M-12 -2 C-12.5 -9 -6 -11.5 0 -11.5 C6 -11.5 12.5 -9 12 -2 C12 3 11.6 6.8 10.2 8.4 C9.2 10.9 6.2 11.2 5.5 9.4 C5 11.6 0.7 11.7 0 9.8 C-0.7 11.7 -5 11.6 -5.5 9.4 C-6.2 11.2 -9.2 10.9 -10.2 8.4 C-11.6 6.8 -12 3 -12 -2 Z" /><ellipse class="pawhl" cx="-3" cy="-5" rx="6" ry="3" /><path class="toe" d="M-5.5 9.3 Q-5.6 7.2 -5 5.6 M0 9.7 L0 5.9 M5.5 9.3 Q5.6 7.2 5 5.6" /></g>
+      <g id="fx"></g>
       <g id="pops"></g>
 
       <g class="lift"><g id="headmove"><g id="headpose">
@@ -109,6 +110,9 @@
               <circle class="shine" cx="171.5" cy="75.5" r="3.4" />
               <circle class="shine" cx="180" cy="86" r="1.6" />
             </g></g>
+            <!-- tired eyelids: slide down over the eyes, outer corners drooping -->
+            <g clip-path="url(#eyeclipL)"><g id="lidL"><rect class="lid" x="106" y="14" width="36" height="48" /><path class="lidline" d="M108 61 Q124 63.5 140 61" /></g></g>
+            <g clip-path="url(#eyeclipR)"><g id="lidR"><rect class="lid" x="158" y="14" width="36" height="48" /><path class="lidline" d="M160 61 Q176 63.5 192 61" /></g></g>
           </g>
           <g id="closed" class="lines">
             <path d="M111 82 Q124 91 137 82" />
@@ -119,7 +123,9 @@
             <path d="M163 85 Q176 72 189 85" />
           </g>
           <path class="nose" d="M145.5 93 Q150 90.5 154.5 93 Q153 97 150 98 Q147 97 145.5 93 Z" />
+          <g id="pant"><path class="pantm" d="M145.2 102.2 Q150 100.6 154.8 102.2 Q155 109.6 150 110 Q145 109.6 145.2 102.2 Z" /><ellipse class="tongue" cx="150" cy="107.6" rx="3.2" ry="2" /></g>
           <path class="lines thin" d="M150 98 L150 100.5 M142 100 Q146 105 150 100.5 Q154 105 158 100" />
+          <path id="sweat" d="M209 38 Q203.5 47 203.5 50.5 A5.5 5.5 0 0 0 214.5 50.5 Q214.5 47 209 38 Z" />
           <g class="whisk">
             <path d="M115 97 L84 92 M115 102 L86 105" />
             <path d="M185 97 L216 92 M185 102 L214 105" />

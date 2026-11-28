@@ -40,6 +40,7 @@ struct Handles {
     mini: CheckMenuItem<Wry>,
     on_top: CheckMenuItem<Wry>,
     perch: CheckMenuItem<Wry>,
+    tired: CheckMenuItem<Wry>,
     sit: CheckMenuItem<Wry>,
     lounge: CheckMenuItem<Wry>,
     coats: Vec<(&'static str, CheckMenuItem<Wry>)>,
@@ -122,10 +123,11 @@ fn guide_done(app: AppHandle) {
     }
 }
 
-fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result<(Menu<R>, [CheckMenuItem<R>; 9], Vec<(&'static str, CheckMenuItem<R>)>, Vec<(u8, CheckMenuItem<R>)>)> {
+fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result<(Menu<R>, [CheckMenuItem<R>; 10], Vec<(&'static str, CheckMenuItem<R>)>, Vec<(u8, CheckMenuItem<R>)>)> {
     let privacy = CheckMenuItem::with_id(app, "privacy", format!("Privacy mode   {MOD}+P"), true, s.privacy, None::<&str>)?;
     let locked = CheckMenuItem::with_id(app, "locked", format!("Lock (click-through)   {MOD}+L"), true, s.locked, None::<&str>)?;
     let eyes = CheckMenuItem::with_id(app, "eyes", "Eyes follow mouse", true, s.eyes, None::<&str>)?;
+    let tired = CheckMenuItem::with_id(app, "tired", "Gets tired when typing a lot", true, s.tired, None::<&str>)?;
     let mini = CheckMenuItem::with_id(app, "mini", "Mini size", true, s.mini, None::<&str>)?;
     let green = CheckMenuItem::with_id(app, "green", "Green screen", true, s.green, None::<&str>)?;
     let on_top = CheckMenuItem::with_id(app, "on_top", "Always on top", true, s.on_top, None::<&str>)?;
@@ -157,9 +159,9 @@ fn build_menu<R: Runtime, M: Manager<R>>(app: &M, s: &Settings) -> tauri::Result
 
     let menu = Menu::with_items(
         app,
-        &[&pose_menu, &coat_menu, &op_menu, &mini, &on_top, &sep1, &eyes, &privacy, &locked, &green, &sep2, &reset, &guide, &sep3, &quit],
+        &[&pose_menu, &coat_menu, &op_menu, &mini, &on_top, &sep1, &eyes, &tired, &privacy, &locked, &green, &sep2, &reset, &guide, &sep3, &quit],
     )?;
-    Ok((menu, [privacy, locked, eyes, green, mini, on_top, sit, lounge, perch], coats, opacity))
+    Ok((menu, [privacy, locked, eyes, green, mini, on_top, sit, lounge, perch, tired], coats, opacity))
 }
 
 fn sync_menu(h: &Handles, s: &Settings) {
@@ -172,6 +174,7 @@ fn sync_menu(h: &Handles, s: &Settings) {
     let _ = h.sit.set_checked(s.pose == "sit");
     let _ = h.lounge.set_checked(s.pose == "lounge");
     let _ = h.perch.set_checked(s.perch);
+    let _ = h.tired.set_checked(s.tired);
     for (id, c) in &h.coats {
         let _ = c.set_checked(s.coat == *id);
     }
@@ -239,6 +242,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         "pose:sit" => update(app, |s| s.pose = "sit".into()),
         "pose:lounge" => update(app, |s| s.pose = "lounge".into()),
         "perch" => update(app, |s| s.perch = !s.perch),
+        "tired" => update(app, |s| s.tired = !s.tired),
         _ => {
             if let Some(c) = id.strip_prefix("coat:") {
                 let c = c.to_string();
@@ -514,7 +518,7 @@ fn main() {
 
             let dir = app.path().app_config_dir()?;
             let s = Settings::load(&dir);
-            let (menu, [privacy, locked, eyes, green, mini, on_top, sit, lounge, perch], coats, opacity) = build_menu(app, &s)?;
+            let (menu, [privacy, locked, eyes, green, mini, on_top, sit, lounge, perch, tired], coats, opacity) = build_menu(app, &s)?;
 
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().cloned().expect("icon"))
@@ -537,7 +541,7 @@ fn main() {
                     scale_milli: AtomicU32::new(1000),
                 },
                 perch: Mutex::new(PerchState::default()),
-                menu: Mutex::new(Some(Handles { menu, privacy, locked, eyes, green, mini, on_top, sit, lounge, perch, coats, opacity })),
+                menu: Mutex::new(Some(Handles { menu, privacy, locked, eyes, green, mini, on_top, sit, lounge, perch, tired, coats, opacity })),
             });
 
             let w = app.get_webview_window("main").expect("main window");

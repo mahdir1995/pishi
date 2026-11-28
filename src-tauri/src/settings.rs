@@ -35,6 +35,8 @@ pub struct Settings {
     pub onboarded: bool,
     /// lie on top of the active window automatically
     pub perch: bool,
+    /// gets tired on a long typing streak (lifts its paw, thumps, lies down, misses keys)
+    pub tired: bool,
     pub opacity: u8,
     pub x: Option<i32>,
     pub y: Option<i32>,
@@ -53,6 +55,7 @@ impl Default for Settings {
             pose: "sit".into(),
             onboarded: false,
             perch: true,
+            tired: true,
             opacity: 100,
             x: None,
             y: None,
@@ -132,6 +135,7 @@ mod tests {
         assert_eq!(l.coat, "ginger");
         assert_eq!(l.opacity, 20);
         assert!(l.eyes);
+        assert!(l.tired, "settings from older versions get the tired animation on");
 
         std::fs::write(Settings::path(&dir), b"garbage").unwrap();
         assert_eq!(Settings::load(&dir), Settings::default());

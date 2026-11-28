@@ -14,6 +14,8 @@ import { COATS, type Coat } from "./coats";
  *   body   : lean towards the reaching paw, small dip on each keystroke
  *   tail   : loose, swingy spring kicked by clicks / bursts / occasional idle swish
  *   mouse  : the cat's mouse slides with the real cursor's velocity
+ *   fatigue: a long typing streak tires the cat out (10 keys: lifts its paw high and thumps,
+ *            20: tired face and even harder thumps, 30+: lies down, types slowly, misses keys)
  * CSS keeps the simple independent effects: key press, blinking, typed-character pops,
  * daydream/sleep breathing, Z's.
  *
@@ -23,7 +25,7 @@ import { COATS, type Coat } from "./coats";
 type KeyDef = { name: string; label: string; x: number; row: number; w: number; hand: number };
 type Settings = {
   coat: string; privacy: boolean; locked: boolean; eyes: boolean;
-  green: boolean; mini: boolean; on_top: boolean; opacity: number; pose?: string;
+  green: boolean; mini: boolean; on_top: boolean; opacity: number; pose?: string; tired?: boolean;
 };
 type Mode = "awake" | "daydream" | "sleep";
 /** What a paw is doing. TRACKING / CURIOUS are eye+head behaviours that coexist with these. */
@@ -80,6 +82,8 @@ const el = {
   mbtn: [$<SVGPathElement>("mbl"), $<SVGPathElement>("mbr")],
   pops: $<SVGGElement>("pops"),
   desk: $<SVGGElement>("desk"),
+  fx: $<SVGGElement>("fx"),
+  lid: [$<SVGGElement>("lidL"), $<SVGGElement>("lidR")],
 };
 
 // Write an attribute only when its text actually changed (no redundant SVG invalidation).
@@ -194,7 +198,11 @@ class Paw {
   readonly sy = new Spring(0, 220, 0.8);
   readonly held = new Set<number>(); // keys this paw is holding down
   lastKey = -1e9;
+  lastStrike = -1e9;
   returnTimer = 0;
+  /** a tired strike winds up first; this lands it (finishes a pending wind-up immediately) */
+  land: (() => void) | null = null;
+  landTimer = 0;
   readonly h: 0 | 1;
   constructor(h: 0 | 1, x: number, y: number) {
     this.h = h;
@@ -238,6 +246,12 @@ let poseTimers: number[] = [];
 let mouseHeld = 0;
 let lastMouseUse = -1e9;
 let mouseIdleTimer = 0;
+// fatigue
+const lid = new Spring(0, 70, 0.8, 0.02); // how far the upper eyelids have slid down
+const lidTilt = new Spring(0, 70, 0.85, 0.02); // outer corners droop (deg)
+const droop = new Spring(0, 60, 0.8, 0.02); // the head sinks a little
+const deskY = new Spring(0, 900, 0.3, 0.02); // the keyboard jolts under a heavy thump
+let tiredStage = 0; // 0 fresh | 1 working hard | 2 tired | 3 exhausted, lying down
 
 // ======================================================================================
 // Rendering (called once per animation frame)
@@ -273,7 +287,11 @@ function render() {
   const hl = pose.head.x;
   setAttr(el.headPose, "transform", `translate(${f2(HEAD_L.dx * hl)} ${f2(HEAD_L.dy * hl)}) rotate(${f2(HEAD_L.rot * hl)} 150 125)`);
   setAttr(el.zzz, "transform", `translate(${f2(-58 * hl)} ${f2(28 * hl)})`);
-  setAttr(el.head, "transform", `translate(${f2(headX.x + L * 0.35)} ${f2(headY.x + D * 0.6)}) rotate(${f2(headRot.x)} 150 125)`);
+  setAttr(el.head, "transform", `translate(${f2(headX.x + L * 0.35)} ${f2(headY.x + D * 0.6 + droop.x)}) rotate(${f2(headRot.x)} 150 125)`);
+  const ld = lid.x, lt = lidTilt.x;
+  setAttr(el.lid[0], "transform", `translate(0 ${f2(ld)}) rotate(${f2(-lt)} 124 62)`);
+  setAttr(el.lid[1], "transform", `translate(0 ${f2(ld)}) rotate(${f2(lt)} 176 62)`);
+  setAttr(el.desk, "transform", `translate(0 ${f2(deskY.x)})`);
   setAttr(el.mouse, "transform", `translate(${f2(mouseX.x)} ${f2(mouseY.x)})`);
   for (let e = 0; e < 2; e++) {
     // project back onto the allowed ellipse if a spring overshoots (pupil size changes too)
@@ -466,6 +484,11 @@ function setPose(lounge: boolean) {
   at(1400, aimEyes);
 }
 
+/** lying down: on a window, chosen in the menu, or too tired to sit up */
+function syncPose() {
+  setPose(perched || settings?.pose === "lounge" || tiredStage === 3);
+}
+
 function aimEyes() {
   const target = lookAway ?? cursor;
   const track = !!(settings?.eyes && mode === "awake" && target);
@@ -522,7 +545,7 @@ function setPerched(on: boolean) {
   perched = on;
   root.classList.toggle("perched", on);
   for (const h of [0, 1] as const) paws[h].task = paws[h].task === "mouse" ? "rest" : paws[h].task;
-  setPose(on || settings?.pose === "lounge");
+  syncPose();
   if (!on) for (const h of [0, 1] as const) returnPaw(h);
 }
 
@@ -675,16 +698,150 @@ function pop(k: KeyDef, ch: string) {
   const [x, y] = keyCenter(k);
   popAt(x, y - 14, ch.trim() ? ch : SYMBOL[k.name] ?? k.label.toLowerCase());
 }
-function popAt(x: number, y: number, text: string) {
+function popAt(x: number, y: number, text: string, cls = "pop") {
   if (!text) return;
   while (el.pops.childElementCount > 14) el.pops.firstElementChild!.remove();
   const t = document.createElementNS(NS, "text");
-  t.setAttribute("class", "pop");
+  t.setAttribute("class", cls);
   t.setAttribute("x", x.toFixed(1));
   t.setAttribute("y", y.toFixed(1));
   t.textContent = text;
   t.addEventListener("animationend", () => t.remove(), { once: true });
   el.pops.appendChild(t);
+}
+
+// ======================================================================================
+// Fatigue: a long typing streak wears the cat out
+// ======================================================================================
+const TIRED_AT = [10, 20, 31]; // keys in a row for stage 1 / 2 / 3
+const TIRED_REST_MS = 1800; // a pause this long and it has caught its breath again
+const NOT_TYPING = new Set(["lshift", "rshift", "lctrl", "lalt", "ralt", "lmeta", "rmeta", "caps", "tab", "left", "right", "updown"]);
+let streak = 0;
+let restTimer = 0;
+let missIn = 3; // exhausted: keys until the next one it misses
+
+function setTired(s: number) {
+  if (s === tiredStage) return;
+  const prev = tiredStage;
+  tiredStage = s;
+  root.classList.remove("tired1", "tired2", "tired3");
+  if (s) root.classList.add("tired" + s);
+  lid.to([0, 6, 12.5, 16.5][s]);
+  lidTilt.to([0, 3, 8, 5][s]);
+  droop.to([0, 0.5, 2.2, 0][s]);
+  if (s === 3) missIn = 2 + Math.floor(Math.random() * 3);
+  syncPose();
+  if (s === 0 && prev >= 2) {
+    // caught its breath: a relieved blink and a tail swish
+    tail.impulse(45);
+    root.classList.add("blink");
+    setTimeout(() => root.classList.remove("blink"), 160);
+  }
+}
+
+function rest() {
+  clearTimeout(restTimer);
+  streak = 0;
+  setTired(0);
+}
+
+/** One real keystroke. Modifiers and arrows don't count as typing. */
+function countKey(k?: KeyDef) {
+  if (settings?.tired === false || (k && NOT_TYPING.has(k.name))) return;
+  streak++;
+  clearTimeout(restTimer);
+  restTimer = window.setTimeout(rest, TIRED_REST_MS);
+  setTired(streak >= TIRED_AT[2] ? 3 : streak >= TIRED_AT[1] ? 2 : streak >= TIRED_AT[0] ? 1 : 0);
+}
+
+/** Exhausted: it types a few keys, then lets one slip by. */
+function missesThis(): boolean {
+  if (tiredStage !== 3) return false;
+  if (--missIn > 0) return false;
+  missIn = 3 + Math.floor(Math.random() * 3);
+  return true;
+}
+
+/** little impact lines on both sides of a heavy paw */
+function thud(x: number, y: number, big: boolean) {
+  while (el.fx.childElementCount > 6) el.fx.firstElementChild!.remove();
+  const s = big ? 1.35 : 1;
+  const g = document.createElementNS(NS, "path");
+  const l = (x1: number, y1: number, x2: number, y2: number) => `M${f2(x + x1 * s)} ${f2(y + y1 * s)} L${f2(x + x2 * s)} ${f2(y + y2 * s)}`;
+  g.setAttribute("class", "thud");
+  g.setAttribute("d", [l(-15, -1, -21, -5), l(-15, 5, -22, 6), l(15, -1, 21, -5), l(15, 5, 22, 6)].join(" ") + (big ? " " + l(-6, -15, -8, -21) + " " + l(6, -15, 8, -21) : ""));
+  g.addEventListener("animationend", () => g.remove(), { once: true });
+  el.fx.appendChild(g);
+}
+
+/**
+ * Put the paw down on (x, y). Fresh: a quick tap. Working hard: the paw rises first and then
+ * comes down hard. Exhausted: a slow, soft, lazy press.
+ */
+function strike(p: Paw, x: number, y: number, kEl: SVGGElement | undefined, id: number) {
+  p.land?.(); // a new key arrived during the previous wind-up: land that one now
+  const st = tiredStage;
+  const now = performance.now();
+  const light = () => {
+    if (!kEl) return;
+    kEl.classList.add("on");
+    if (!p.held.has(id)) setTimeout(() => { if (!p.held.has(id)) kEl.classList.remove("on"); }, 110);
+  };
+  if (st === 0) {
+    // each strike is a little different; long reaches (e.g. off the mouse) are softer
+    const reach = Math.hypot(x - p.x.x, y - p.y.x);
+    p.go(x, y, rand(780, 1050) * clamp(40 / (reach || 1), 0.45, 1), rand(0.6, 0.7));
+    p.press.to(1);
+    p.wrist.to(rand(-5, 5));
+    dip.impulse(lounging ? rand(3, 6) : rand(10, 18));
+    p.lastStrike = now;
+    light();
+    return;
+  }
+  // wind-up: raise the paw (short on fast typing so it keeps up)
+  const lift = st === 1 ? 12 : st === 2 ? 20 : 6;
+  const wind = st === 3 ? 190 : clamp((now - p.lastStrike) * 0.45, 45, st === 2 ? 115 : 85);
+  const out = p.h === 0 ? 1 : -1;
+  if (st === 3) p.go(x + rand(-1.5, 1.5), y - lift, 210, 0.85);
+  else p.go(x + out * (st === 2 ? 3 : 1.5), y - lift, 1100, 0.78);
+  p.press.to(0);
+  p.wrist.to(st === 3 ? rand(-3, 3) : out * (st === 2 ? 14 : 8)); // cocked back before the hit
+  const land = () => {
+    clearTimeout(p.landTimer);
+    p.land = null;
+    p.lastStrike = performance.now();
+    if (st === 3) {
+      p.x.tune(260, 0.85).to(x);
+      p.y.tune(280, 0.8).to(y);
+      p.press.to(0.65);
+      p.wrist.to(0);
+      dip.impulse(rand(2, 4));
+    } else {
+      const hard = st === 2;
+      p.x.tune(1800, 0.55).to(x);
+      p.y.tune(hard ? 2600 : 2000, 0.42).to(y);
+      p.y.impulse(hard ? 260 : 170);
+      p.press.to(1);
+      p.press.impulse(hard ? 16 : 9);
+      p.wrist.to(rand(-3, 3));
+      dip.impulse(lounging ? rand(5, 8) : hard ? rand(26, 34) : rand(18, 24));
+      if (!perched) deskY.impulse(hard ? 60 : 32);
+      thud(x, y + 2, hard);
+      if (hard && Math.random() < 0.4) tail.impulse(rand(-30, 30));
+    }
+    light();
+    if (!p.held.size) {
+      // the key was already let go: lift off after the impact, then drift back
+      setTimeout(() => {
+        if (p.held.size) return;
+        p.press.to(0);
+        p.wrist.to(0);
+      }, st === 3 ? 160 : 90);
+      scheduleReturn(p, st === 3 ? 160 : 60);
+    }
+  };
+  p.land = land;
+  p.landTimer = window.setTimeout(land, wind);
 }
 
 // ======================================================================================
@@ -700,12 +857,20 @@ function onKey(id: number, hand: number, down: boolean, ch = "") {
   const k = id === 255 ? undefined : layout[id];
   const kEl = k ? keyEls[id] : undefined;
   if (down) {
+    countKey(k);
+    const text = k ? (ch.trim() ? ch : SYMBOL[k.name] ?? k.label.toLowerCase()) : "";
+    if (missesThis()) {
+      // too tired: this one slips by. The paw doesn't move, the key stays up, the letter drops.
+      const [mx, my] = perched ? REST_L[h] : k ? keyCenter(k) : [150, 170];
+      if (text) popAt(mx, my - 14, text, "pop miss");
+      lid.impulse(40); // eyes sag for a moment
+      return;
+    }
     p.held.add(id);
     p.lastKey = performance.now();
     p.task = "key";
     clearTimeout(p.returnTimer);
     if (kEl) {
-      kEl.classList.add("on");
       clearTimeout(keyRelease.get(id)); // safety net if a key-up is ever swallowed
       keyRelease.set(id, window.setTimeout(() => onKey(id, hand, false), 4000));
     }
@@ -715,11 +880,14 @@ function onKey(id: number, hand: number, down: boolean, ch = "") {
       const [rx, ry] = REST_L[h];
       x = rx + rand(-4, 4) + (h === 0 ? 3 : -3);
       y = ry + rand(-1, 2);
-      p.go(x, y, rand(560, 720), 0.66);
-      p.press.to(1);
-      p.wrist.to(rand(-7, 7));
-      dip.impulse(rand(2, 5));
-      if (k) popAt(x, y - 16, ch.trim() ? ch : SYMBOL[k.name] ?? k.label.toLowerCase());
+      if (tiredStage) strike(p, x, y, undefined, id);
+      else {
+        p.go(x, y, rand(560, 720), 0.66);
+        p.press.to(1);
+        p.wrist.to(rand(-7, 7));
+        dip.impulse(rand(2, 5));
+      }
+      if (k) popAt(x, y - 16, text);
       else showBadge(h ? "right paw" : "left paw");
       return;
     }
@@ -732,12 +900,7 @@ function onKey(id: number, hand: number, down: boolean, ch = "") {
       showBadge(h ? "right paw" : "left paw");
     }
     x = avoidOther(h, x + rand(-1.2, 1.2));
-    // each strike is a little different; long reaches (e.g. off the mouse) are softer
-    const reach = Math.hypot(x - p.x.x, y - p.y.x);
-    p.go(x, y, rand(780, 1050) * clamp(40 / (reach || 1), 0.45, 1), rand(0.6, 0.7));
-    p.press.to(1);
-    p.wrist.to(rand(-5, 5));
-    dip.impulse(lounging ? rand(3, 6) : rand(10, 18)); // small body bob (barely, when lying down)
+    strike(p, x, y, kEl, id);
     if (Math.random() < 0.25) tail.impulse(rand(-20, 20));
     updateLean();
   } else {
@@ -748,18 +911,24 @@ function onKey(id: number, hand: number, down: boolean, ch = "") {
       keyRelease.delete(id);
     }
     if (p.held.size) return;
+    if (p.land) return; // released during a wind-up: the landing lifts the paw and sends it back
     p.press.to(0);
     p.wrist.to(0);
     p.y.to(p.y.t - 1.5); // lift off the key
-    p.returnTimer = window.setTimeout(() => {
-      if (p.held.size) return;
-      // the right paw goes back to the mouse if it was just using it
-      if (h === 1 && !perched && performance.now() - lastMouseUse < 1500) {
-        p.task = "rest";
-        useMouse(true);
-      } else returnPaw(h);
-    }, rand(150, 230));
+    scheduleReturn(p);
   }
+}
+
+/** After the last key is let go, the paw drifts back (or to the mouse it was just using). */
+function scheduleReturn(p: Paw, extra = 0) {
+  clearTimeout(p.returnTimer);
+  p.returnTimer = window.setTimeout(() => {
+    if (p.held.size || p.land) return;
+    if (p.h === 1 && !perched && performance.now() - lastMouseUse < 1500) {
+      p.task = "rest";
+      useMouse(true);
+    } else returnPaw(p.h);
+  }, rand(150, 230) + extra);
 }
 
 /** CLICKING: paw squashes onto the button, wrist reacts, tail flicks. */
@@ -822,7 +991,8 @@ function applySettings(s: Settings) {
   root.style.opacity = String(s.opacity / 100);
   document.body.classList.toggle("green", s.green);
   root.classList.toggle("privacy", s.privacy);
-  setPose(perched || s.pose === "lounge");
+  if (s.tired === false) rest();
+  syncPose();
   aimEyes();
 }
 
@@ -888,6 +1058,9 @@ if ((window as any).__TEST__) {
     __setPerched: setPerched,
     __state: () => ({
       mode,
+      streak,
+      tiredStage,
+      lounging,
       active: springs.map((x, i) => [i, x.x, x.t, x.v]).filter((a) => a[1] !== a[2] || a[3] !== 0),
       paws: paws.map((p) => ({ task: p.task, x: p.x.x, y: p.y.x })),
       raf: rafId !== 0,
