@@ -17,6 +17,13 @@ A tiny desktop cat that sits on your screen and types along with you, for macOS 
   - If you maximise the window (no room above it) or close it, the cat walks back to its spot. Drag the cat away by hand and it leaves that window alone
   - Clicks pass through everywhere except the cat itself, so the title bar under it still works
 - **Two poses** (menu → Pose): *Sitting at the keyboard*, or *Lounging on its side*, with its head resting on one paw, the other paw draped over the edge, and hind legs folded. It lies down one body part at a time. While lounging it still watches your cursor, and both front paws still reach the keys and the mouse. It breathes slowly when still. Same cat, same size
+- **Gets tired when you type a lot** (on by default, menu → *Gets tired when typing a lot*):
+  - After **10** keys in a row it lifts its paw higher and brings it down hard: the keyboard jolts and little thump lines fly
+  - After **20** its eyelids droop, its ears sag, it pants with a sweat drop, and it thumps even harder
+  - After **30** it lies down where it is and types slowly and softly, letting a key slip by now and then (the missed letter drops instead of popping up)
+  - Pause for about two seconds and it catches its breath and sits back up
+
+  <img src="docs/preview-tired.png" width="600">
 - Blinks, twitches its ears, daydreams after 25 s, falls asleep after 90 s (Zzz and breathing), and wakes up on input
 - Press and hold its head to pat it 😊
 - Arms bend at the elbow with shoulder anticipation and wrist rotation, and every move is spring physics that retargets mid-motion without jumps
